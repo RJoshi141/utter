@@ -1,0 +1,203 @@
+//
+//  ReviewSheet.swift
+//  Utter
+//
+//  One sheet for every review: a fresh capture, a Watch clip, or editing a saved memo.
+//
+
+import SwiftUI
+
+struct ReviewDraft: Identifiable {
+    enum Source {
+        case live
+        case clip(MemoStore.Clip)
+        case edit(VoiceMemo)
+    }
+
+    let id = UUID()
+    var text: String
+    var category: MemoCategory
+    var source: Source
+    /// The voice was captured but no words came through; ask to type instead.
+    var heardNothing = false
+
+    var guessed: MemoCategory { Categorizer.category(for: text) }
+}
+
+enum ReviewOutcome {
+    case save(text: String, category: MemoCategory)
+    case toss
+}
+
+struct ReviewSheet: View {
+    let draft: ReviewDraft
+    let onFinish: (ReviewOutcome) -> Void
+
+    @State private var text: String
+    @State private var category: MemoCategory
+    @State private var userPicked = false
+    @State private var confirmToss = false
+    @FocusState private var editing: Bool
+    @Namespace private var chipSpace
+    @Environment(\.dismiss) private var dismiss
+
+    init(draft: ReviewDraft, onFinish: @escaping (ReviewOutcome) -> Void) {
+        self.draft = draft
+        self.onFinish = onFinish
+        _text = State(initialValue: draft.text)
+        _category = State(initialValue: draft.category)
+        if case .edit = draft.source { _userPicked = State(initialValue: true) }
+    }
+
+    private var title: String {
+        if draft.heardNothing { return "type it." }
+        return switch draft.source {
+        case .live: "got it."
+        case .clip: "from your watch."
+        case .edit: "edit."
+        }
+    }
+
+    private var tossTitle: String {
+        if case .edit = draft.source { return "delete" }
+        return "toss"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(Theme.display(30))
+                    .tracking(-0.8)
+                Spacer()
+                sourceTag
+            }
+            .padding(.top, 28)
+
+            if draft.heardNothing {
+                Text("couldn't make out the words. type your thought instead.")
+                    .font(Theme.rounded(14, .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 8)
+            }
+
+            TextField(draft.heardNothing ? "your thought…" : "say something…", text: $text, axis: .vertical)
+                .font(Theme.rounded(24, .bold))
+                .lineLimit(2...8)
+                .focused($editing)
+                .padding(.top, 20)
+                .onChange(of: text) { _, newText in
+                    // Keep following the guess until the person picks a category.
+                    guard !userPicked else { return }
+                    withAnimation(Theme.snappy) { category = Categorizer.category(for: newText) }
+                }
+
+            HStack(spacing: 8) {
+                Eyebrow("file under")
+                if !userPicked {
+                    Text("✦ guessed")
+                        .font(Theme.rounded(11, .bold))
+                        .foregroundStyle(category.tint)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.top, 28)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MemoCategory.allCases) { cat in
+                        Chip(title: cat.label, glyph: cat.glyphKind, tint: cat.tint, selected: category == cat, namespace: chipSpace) {
+                            withAnimation(Theme.snappy) {
+                                category = cat
+                                userPicked = true
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollClipDisabled()
+            .padding(.top, 10)
+            .sensoryFeedback(.selection, trigger: category)
+
+            Spacer(minLength: 24)
+
+            HStack(spacing: 12) {
+                Button {
+                    if text.trimmed.isEmpty {
+                        onFinish(.toss)
+                        dismiss()
+                    } else {
+                        confirmToss = true
+                    }
+                } label: {
+                    Text(tossTitle)
+                        .font(Theme.rounded(17, .bold))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 17)
+                        .background(Capsule().fill(Theme.surface))
+                }
+                .buttonStyle(PressableStyle())
+
+                Button {
+                    onFinish(.save(text: text.trimmed, category: category))
+                    dismiss()
+                } label: {
+                    PrimaryPill(title: "save", systemImage: "arrow.down")
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(text.trimmed.isEmpty)
+                .opacity(text.trimmed.isEmpty ? 0.4 : 1)
+            }
+            .padding(.bottom, 12)
+        }
+        .foregroundStyle(Theme.paper)
+        .padding(.horizontal, 24)
+        .presentationDetents([.fraction(0.6), .large])
+        .presentationBackground(Theme.raised)
+        .presentationCornerRadius(36)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isLiveWithText)
+        .sheet(isPresented: $confirmToss) {
+            ConfirmDeleteSheet(
+                title: isEdit ? "delete this thought?" : "toss this thought?",
+                text: text.trimmed,
+                category: category,
+                confirmTitle: tossTitle
+            ) {
+                onFinish(.toss)
+                // Let the confirm sheet slide away before closing this one.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { dismiss() }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { if draft.heardNothing { editing = true } }
+    }
+
+    private var isEdit: Bool {
+        if case .edit = draft.source { return true }
+        return false
+    }
+
+    private var isLiveWithText: Bool {
+        if case .live = draft.source { return !text.trimmed.isEmpty }
+        return false
+    }
+
+    @ViewBuilder
+    private var sourceTag: some View {
+        switch draft.source {
+        case .clip(let clip):
+            Label(clip.date.formatted(date: .omitted, time: .shortened), systemImage: Icon.watch)
+                .font(Theme.rounded(13, .semibold))
+                .foregroundStyle(Theme.muted)
+        case .edit(let memo):
+            Text(memo.date.formatted(.relative(presentation: .named)))
+                .font(Theme.rounded(13, .semibold))
+                .foregroundStyle(Theme.muted)
+        case .live:
+            EmptyView()
+        }
+    }
+}

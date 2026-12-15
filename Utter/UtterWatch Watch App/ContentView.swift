@@ -7,386 +7,480 @@
 
 import SwiftUI
 import WatchKit
-import Combine
-import WatchConnectivity
 
 enum CaptureState {
-    case idle
-    case recording
+    case capture   // idle or recording: one view so the hold gesture survives
     case review
-    case processing
-    case confirmed
+    case sending
 }
 
 struct ContentView: View {
-    @State private var hasStarted = false
+    @EnvironmentObject private var connectivity: WatchConnectivityManager
+    @StateObject private var recorder = WatchAudioRecorder()
+    @AppStorage("hasOnboarded") private var hasOnboarded = false
+    @State private var state: CaptureState = .capture
+    @State private var confirmToss = false
 
-    @EnvironmentObject var connectivityManager: WatchConnectivityManager
-    @State private var state: CaptureState = .idle
-    @State private var pulse = false
-    @State private var isPressing = false
-    @State private var pressStartDate: Date?
-
-    @State private var recordingStart: Date?
-    @State private var recordingDuration: TimeInterval = 0
-    @State private var timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
-    @State private var liveTranscript = ""
-    @State private var capturedTranscript = ""
-
-    @StateObject private var audioRecorder = WatchAudioRecorder()
-    @State private var returnedCategory = "memo"
-    @State private var returnedTranscript = ""
-
-    private let brandYellow = Color(hex: "FFD15B")
-    private let darkSurface = Color(hex: "1A1A1A")
-    private let secondaryText = Color(hex: "9A9A9A")
+    @State private var page = 0
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Theme.ink.ignoresSafeArea()
 
-            if !hasStarted {
-                introView
+            if !hasOnboarded {
+                IntroView { withAnimation(.smooth) { hasOnboarded = true } }
+                    .transition(.opacity)
             } else {
-                switch state {
-                case .idle:       idleView
-                case .recording:  recordingView
-                case .review:     reviewView
-                case .processing: processingView
-                case .confirmed:  confirmedView
-                }
-            }
-        }
-    }
-
-    // MARK: - Intro
-
-    private var introView: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-
-                // Title
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Utter")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text("Voice notes from your wrist.")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(brandYellow)
-                }
-                
-                Text("Capture thoughts the moment they happen — no typing, no unlocking your phone.")
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(2)
-
-                // Steps
-                VStack(alignment: .leading, spacing: 10) {
-                    introStep(icon: "waveform",  text: "Hold to record a thought")
-                    introStep(icon: "iphone",    text: "Send it to your iPhone")
-                    introStep(icon: "tray.fill", text: "It's transcribed and sorted")
-                }
-
-                Button {
-                    hasStarted = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        pulse = true
+                NavigationStack {
+                    // Swipe or turn the crown: blob → today → your week.
+                    TabView(selection: $page) {
+                        captureFlow
+                            .tag(0)
+                        TodayScreen()
+                            .tag(1)
+                        StatsScreen()
+                            .tag(2)
                     }
-                } label: {
-                    Text("Get Started")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(brandYellow)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
-    }
-
-    private func introStep(icon: String, text: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(brandYellow)
-                .frame(width: 22, alignment: .center)
-
-            Text(text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func categoryPill(title: String, color: Color) -> some View {
-        Text(title)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(color.opacity(0.85)))
-    }
-
-    // MARK: - Idle
-
-    private var idleView: some View {
-        VStack(spacing: 12) {
-            if isPressing {
-                VStack(spacing: 10) {
-                    HStack(alignment: .center, spacing: 3) {
-                        ForEach(Array(audioRecorder.levels.enumerated()), id: \.offset) { _, level in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(brandYellow)
-                                .frame(width: 4, height: max(10, 40 * level))
+                    .tabViewStyle(.verticalPage)
+                    #if DEBUG
+                    .onAppear {
+                        // Simulator screenshots: launch with `-startPage 1` (today) or `2` (week).
+                        let args = ProcessInfo.processInfo.arguments
+                        if let i = args.firstIndex(of: "-startPage"), i + 1 < args.count, let n = Int(args[i + 1]) {
+                            page = n
                         }
                     }
-                    .frame(height: 44)
-
-                    Text(timerString)
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        .foregroundStyle(brandYellow)
-                        .monospacedDigit()
-
-                    Text("Release to save")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                    #endif
+                    .navigationDestination(for: UUID.self) { id in
+                        MemoDetailScreen(id: id)
+                    }
                 }
-            } else {
-                // Mic with pulsating rings — animate the whole ZStack
-                ZStack {
-                    Circle()
-                        .fill(brandYellow.opacity(0.18))
-                        .frame(width: 84, height: 84)
+                .transition(.opacity)
+            }
+        }
+    }
 
-                    Circle()
-                        .fill(brandYellow.opacity(0.07))
-                        .frame(width: 66, height: 66)
-
-                    Circle()
-                        .fill(Color(hex: "0B0B0B"))
-                        .frame(width: 50, height: 50)
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
-
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(brandYellow)
-                }
-                .scaleEffect(pulse ? 1.10 : 1.0)
-                .animation(
-                    .easeInOut(duration: 1.1).repeatForever(autoreverses: true),
-                    value: pulse
+    @ViewBuilder
+    private var captureFlow: some View {
+        ZStack {
+            switch state {
+            case .capture:
+                CaptureScreen(recorder: recorder) { go(.review) }
+                    .transition(.opacity)
+            case .review:
+                ReviewScreen(
+                    recorder: recorder,
+                    onToss: { confirmToss = true },
+                    onSend: {
+                        recorder.stopPlayback()
+                        if let url = recorder.lastRecordingURL { connectivity.sendAudioFile(url) }
+                        go(.sending)
+                    }
                 )
-                .onAppear {
-                    // Small delay ensures the view is fully mounted before animating
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        pulse = true
+                .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
+            case .sending:
+                SendingScreen(state: connectivity.transferState, memos: connectivity.memos) {
+                    connectivity.reset()
+                    go(.capture)
+                } retry: {
+                    connectivity.retry()
+                }
+                .transition(.opacity)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $confirmToss) {
+            WatchConfirmDelete(
+                title: "toss this recording?",
+                text: "\(Int(recorder.lastDuration.rounded()))s of you thinking out loud",
+                confirmTitle: "toss"
+            ) {
+                recorder.deleteLastRecording()
+                go(.capture)
+            }
+        }
+    }
+
+    private func go(_ next: CaptureState) {
+        withAnimation(Theme.snappy) { state = next }
+    }
+}
+
+// MARK: - Intro
+
+private struct IntroView: View {
+    var onStart: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Wordmark(size: 24)
+                Text("say it.\nwe'll sort it.")
+                    .font(Theme.display(19))
+                    .tracking(-0.4)
+                    .foregroundStyle(Theme.paper)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    step("1", "hold the blob")
+                    step("2", "say what's on your mind")
+                    step("3", "let go. your phone files it")
+                }
+                .padding(.top, 2)
+
+                Button(action: onStart) {
+                    Text("start")
+                        .font(Theme.rounded(15, .heavy))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(Theme.paper))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+
+    private func step(_ n: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(n)
+                .font(Theme.rounded(12, .heavy))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Theme.paper))
+            Text(text)
+                .font(Theme.rounded(13, .semibold))
+                .foregroundStyle(Theme.paper.opacity(0.8))
+        }
+    }
+}
+
+// MARK: - Capture (idle + recording)
+
+private struct CaptureScreen: View {
+    @ObservedObject var recorder: WatchAudioRecorder
+    var onRecorded: () -> Void
+
+    @State private var pressStart: Date?
+    @State private var startedAt = Date()
+    @State private var hint: String?
+    /// Once the voice is heard, the color stays in the blob for this recording.
+    @State private var heardVoice = false
+
+    private var recording: Bool { recorder.isRecording }
+
+    var body: some View {
+        ZStack {
+            // The signature inversion: paper floods out from the blob.
+            Circle()
+                .fill(Theme.paper)
+                .frame(width: 90, height: 90)
+                .scaleEffect(recording ? 4.5 : 0.01)
+                .opacity(recording ? 1 : 0)
+                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: recording)
+
+            VStack(spacing: 8) {
+                ZStack {
+                    if recording {
+                        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                            Text(clock(context.date.timeIntervalSince(startedAt)))
+                                .font(Theme.rounded(17, .heavy))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.ink)
+                        }
+                        .transition(.opacity)
+                    } else {
+                        Wordmark(size: 17)
+                            .transition(.opacity)
                     }
                 }
+                .frame(height: 22)
 
-                Text("Hold to speak")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                ZStack {
+                    if recording {
+                        // Thinking: pastels swirl in as you speak.
+                        ThinkingBlob(
+                            level: recorder.levels.recentLevel,
+                            colorAmount: heardVoice ? 1 : min(1, Double(recorder.levels.recentLevel) * 1.6)
+                        )
+                        .transition(.opacity)
+                    } else {
+                        UtterMark(blob: Theme.paper)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: 96, height: 96)
+                .onChange(of: recorder.levels.recentLevel) { _, level in
+                    if recording && level > 0.35 { heardVoice = true }
+                }
+                .scaleEffect(pressStart != nil && !recording ? 0.92 : 1)
+
+                Text(hint ?? (recording ? (heardVoice ? "thinking…" : "let go to save") : "hold to talk"))
+                    .font(Theme.rounded(13, .bold))
+                    .foregroundStyle(recording ? Theme.ink.opacity(0.5) : Theme.muted)
+                    .contentTransition(.opacity)
             }
+            .animation(Theme.snappy, value: recording)
+            .animation(Theme.snappy, value: hint)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !isPressing {
-                        isPressing = true
-                        pressStartDate = Date()
-                        recordingStart = Date()
-                        WKInterfaceDevice.current().play(.start)
-                        do { try audioRecorder.startRecording() }
-                        catch { print("Watch recording failed: \(error.localizedDescription)") }
-                    }
-                }
-                .onEnded { _ in
-                    let heldLongEnough: Bool
-                    if let pressStartDate {
-                        heldLongEnough = Date().timeIntervalSince(pressStartDate) >= 0.35
-                    } else {
-                        heldLongEnough = false
-                    }
-
-                    isPressing = false
-                    self.pressStartDate = nil
-                    recordingDuration = 0
-
-                    if heldLongEnough {
-                        audioRecorder.stopRecording()
-                        state = .review
-                    } else {
-                        audioRecorder.stopRecording()
-                    }
-                }
-        )
-        .onReceive(timer) { _ in
-            if isPressing, let recordingStart {
-                recordingDuration = Date().timeIntervalSince(recordingStart)
-            }
+        // A long press (not a drag) so vertical paging and the crown still work.
+        .onLongPressGesture(minimumDuration: 0.2, maximumDistance: 40) {
+            start()
+        } onPressingChanged: { pressing in
+            pressStart = pressing ? .now : nil
+            if !pressing { finish() }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(recording ? "Recording" : "Record")
+        .accessibilityHint("Hold to talk, let go to save.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if recording { finish() } else { start() }
         }
     }
 
-    // MARK: - Recording (alias)
-
-    private var recordingView: some View {
-        idleView
+    private func start() {
+        do {
+            try recorder.startRecording()
+            heardVoice = false
+            startedAt = .now
+            hint = nil
+            WatchSounds.play(.listen)
+        } catch {
+            flash("mic's busy")
+        }
     }
 
-    // MARK: - Review
+    private func finish() {
+        guard recorder.isRecording else { return }
+        let held = Date.now.timeIntervalSince(startedAt) >= 0.4
+        recorder.stopRecording()
+        if held {
+            WatchSounds.play(.release)
+            onRecorded()
+        } else {
+            recorder.deleteLastRecording()
+            flash("keep holding")
+        }
+    }
 
-    private var reviewView: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 2) {
-                Text("Review")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("Send to iPhone?")
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(secondaryText)
-            }
+    private func flash(_ message: String) {
+        hint = message
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if hint == message { hint = nil }
+        }
+    }
 
-            HStack(spacing: 14) {
-                // Play with progress ring flush on border
-                Button {
-                    audioRecorder.playLastRecording()
-                } label: {
+    private func clock(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - Review
+
+private struct ReviewScreen: View {
+    @ObservedObject var recorder: WatchAudioRecorder
+    var onToss: () -> Void
+    var onSend: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("keep it?")
+                .font(Theme.display(22))
+                .tracking(-0.5)
+                .foregroundStyle(Theme.paper)
+            Text(duration)
+                .font(Theme.rounded(13, .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.muted)
+
+            HStack(spacing: 10) {
+                Button(action: onToss) {
+                    roundIcon("xmark", fill: Theme.surface, ink: Theme.paper)
+                }
+                .accessibilityLabel("Toss")
+
+                Button { recorder.togglePlayback() } label: {
                     ZStack {
+                        roundIcon(recorder.isPlaying ? "pause.fill" : "play.fill", fill: Theme.surface, ink: Theme.paper)
                         Circle()
-                            .fill(darkSurface)
-                            .frame(width: 46, height: 46)
-
-                        Circle()
-                            .strokeBorder(brandYellow.opacity(0.25), lineWidth: 2)
-                            .frame(width: 46, height: 46)
-
-                        Circle()
-                            .trim(from: 0, to: audioRecorder.playbackProgress)
-                            .stroke(brandYellow, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .trim(from: 0, to: recorder.playbackProgress)
+                            .stroke(Theme.paper, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                            .frame(width: 46, height: 46)
-
-                        Image(systemName: audioRecorder.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(brandYellow)
+                            .frame(width: 48, height: 48)
                     }
                 }
-                .buttonStyle(.plain)
-                .animation(nil, value: audioRecorder.isPlaying)
+                .accessibilityLabel(recorder.isPlaying ? "Pause" : "Play")
 
-                // Trash
-                Button {
-                    audioRecorder.deleteLastRecording()
-                    state = .idle
-                    pulse = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { pulse = true }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color.red.opacity(0.15))
-                            .frame(width: 46, height: 46)
-                        Circle()
-                            .strokeBorder(Color.red.opacity(0.35), lineWidth: 2)
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.red)
-                    }
+                Button(action: onSend) {
+                    roundIcon("arrow.up", fill: Theme.paper, ink: Theme.ink)
                 }
-                .buttonStyle(.plain)
-
-                // Send
-                Button {
-                    if let url = audioRecorder.lastRecordingURL {
-                        connectivityManager.sendAudioFile(url)
-                    }
-                    state = .processing
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(brandYellow)
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.black)
-                    }
-                }
-                .buttonStyle(.plain)
+                .accessibilityLabel("Send to iPhone")
             }
+            .buttonStyle(WatchPressStyle())
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Processing
-
-    private var processingView: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-                .tint(brandYellow)
-                .scaleEffect(1.3)
-
-            Text("Syncing")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-
-            Text("Sending to iPhone…")
-                .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(secondaryText)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                returnedCategory = "memo"
-                returnedTranscript = "Ready to sync"
-                state = .confirmed
-            }
-        }
+    private var duration: String {
+        let s = max(1, Int(recorder.lastDuration.rounded()))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    // MARK: - Confirmed — tap anywhere to go back
+    private func roundIcon(_ name: String, fill: Color, ink: Color) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 17, weight: .heavy))
+            .foregroundStyle(ink)
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(fill))
+    }
+}
 
-    private var confirmedView: some View {
-        VStack(spacing: 10) {
+private struct WatchPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Sending / sent / queued
+
+private struct SendingScreen: View {
+    let state: WatchConnectivityManager.TransferState
+    /// The phone's memo list, synced back. A new watch memo appearing here
+    /// means the phone has transcribed and sorted what was just sent.
+    let memos: [VoiceMemo]
+    var done: () -> Void
+    var retry: () -> Void
+
+    @State private var knownIDs: Set<UUID>? = nil
+    @State private var sorted: VoiceMemo? = nil
+
+    private var newlySorted: VoiceMemo? {
+        guard let knownIDs else { return nil }
+        return memos.first { $0.fromWatch && !knownIDs.contains($0.id) }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
             ZStack {
-                Circle()
-                    .fill(brandYellow)
-                    .frame(width: 48, height: 48)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.black)
+                switch state {
+                case .idle, .sending:
+                    UtterMark(calm: 0.12)
+                        .frame(width: 70, height: 70)
+                        .transition(.scale.combined(with: .opacity))
+                case .sent where sorted != nil:
+                    let memo = sorted!
+                    ZStack {
+                        BlobView(calm: 0.03, color: memo.category.tint)
+                        Glyph(memo.category.glyphKind)
+                            .fill(Theme.ink)
+                            .frame(width: 30, height: 30)
+                    }
+                    .frame(width: 70, height: 70)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                case .sent, .queued:
+                    ZStack {
+                        BlobView(calm: 0.03, color: Theme.paper)
+                        Image(systemName: state == .sent ? "checkmark" : "clock")
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(Theme.ink)
+                    }
+                    .frame(width: 70, height: 70)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                case .failed:
+                    ZStack {
+                        BlobView(calm: 0.03, color: Theme.surface)
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(Theme.paper)
+                    }
+                    .frame(width: 70, height: 70)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
             }
+            .frame(height: 76)
 
-            Text("Sent to iPhone")
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
+            Text(title)
+                .font(Theme.display(20))
+                .foregroundStyle(Theme.paper)
+                .contentTransition(.opacity)
+            Text(subtitle)
+                .font(Theme.rounded(12, .semibold))
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Text("Tap to record again")
-                .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(secondaryText)
+            if state == .failed {
+                Button("try again", action: retry)
+                    .font(Theme.rounded(14, .heavy))
+                    .foregroundStyle(Theme.ink)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Theme.paper))
+            }
         }
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture {
-            state = .idle
-            pulse = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { pulse = true }
+        .onTapGesture { if state != .sending { done() } }
+        .animation(Theme.bouncy, value: state)
+        .animation(Theme.bouncy, value: sorted)
+        .onAppear { if knownIDs == nil { knownIDs = Set(memos.map(\.id)) } }
+        .onChange(of: memos) {
+            guard sorted == nil, let memo = newlySorted else { return }
+            sorted = memo
+            WatchSounds.play(.done)
         }
-        .onAppear {
-            WKInterfaceDevice.current().play(.success)
+        .task(id: state) {
+            switch state {
+            case .sent:
+                WatchSounds.play(.sent)
+                // Give the phone a moment to transcribe and sort it, then
+                // show where it landed. Leave quietly if it takes too long.
+                for _ in 0..<12 where sorted == nil {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                try? await Task.sleep(for: .seconds(sorted == nil ? 0.3 : 2.2))
+                done()
+            case .queued:
+                WatchSounds.play(.queued)
+                try? await Task.sleep(for: .seconds(2.5))
+                done()
+            case .failed:
+                WatchSounds.play(.oops)
+            default:
+                break
+            }
         }
     }
 
-    // MARK: - Helpers
+    private var title: String {
+        switch state {
+        case .idle, .sending: "sending…"
+        case .sent: sorted.map { "\($0.category.label)." } ?? "sent."
+        case .queued: "queued."
+        case .failed: "hmm."
+        }
+    }
 
-    private var timerString: String {
-        let seconds = Int(recordingDuration)
-        return String(format: "00:%02d", seconds)
+    private var subtitle: String {
+        switch state {
+        case .idle, .sending: "on its way to your phone"
+        case .sent: sorted.map { "\u{201C}\($0.text)\u{201D}" } ?? "your phone will sort it"
+        case .queued: "it'll send when your phone's near"
+        case .failed: "couldn't reach your phone"
+        }
     }
 }
