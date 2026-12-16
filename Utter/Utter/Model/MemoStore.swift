@@ -18,6 +18,9 @@ final class MemoStore: ObservableObject {
         var id: String { url.lastPathComponent }
     }
 
+    /// The app's store, shared with Shortcuts actions.
+    static let shared = MemoStore()
+
     @Published private(set) var memos: [VoiceMemo] = []
     @Published private(set) var clips: [Clip] = []
 
@@ -78,8 +81,8 @@ final class MemoStore: ObservableObject {
 
     // MARK: Memos
 
-    func add(_ text: String, category: MemoCategory, fromWatch: Bool = false) {
-        memos.insert(VoiceMemo(text: text, category: category, fromWatch: fromWatch), at: 0)
+    func add(_ text: String, category: MemoCategory, fromWatch: Bool = false, due: Date? = nil, dueHasTime: Bool = true, alert: Int? = nil) {
+        memos.insert(VoiceMemo(text: text, category: category, fromWatch: fromWatch, due: due, dueHasTime: dueHasTime, alert: alert), at: 0)
         save()
     }
 
@@ -106,6 +109,10 @@ final class MemoStore: ObservableObject {
         case .setDone(_, let done): memos[i].isDone = done
         case .delete: memos.remove(at: i)
         case .setCategory(_, let category): memos[i].category = category
+        case .setDue(_, let due, let hasTime, let alert):
+            memos[i].due = due
+            memos[i].dueHasTime = hasTime
+            memos[i].alert = alert
         }
         save()
     }

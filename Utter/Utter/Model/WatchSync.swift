@@ -13,10 +13,12 @@ nonisolated enum WatchAction: Equatable, Sendable {
     case setDone(UUID, Bool)
     case delete(UUID)
     case setCategory(UUID, MemoCategory)
+    /// A reminder's picked date and alert (minutes before); nil clears them.
+    case setDue(UUID, Date?, hasTime: Bool, alert: Int?)
 
     var id: UUID {
         switch self {
-        case .setDone(let id, _), .delete(let id), .setCategory(let id, _): id
+        case .setDone(let id, _), .delete(let id), .setCategory(let id, _), .setDue(let id, _, _, _): id
         }
     }
 
@@ -25,6 +27,8 @@ nonisolated enum WatchAction: Equatable, Sendable {
         case .setDone(let id, let done): ["action": "setDone", "id": id.uuidString, "done": done]
         case .delete(let id): ["action": "delete", "id": id.uuidString]
         case .setCategory(let id, let cat): ["action": "setCategory", "id": id.uuidString, "category": cat.rawValue]
+        case .setDue(let id, let due, let hasTime, let alert):
+            ["action": "setDue", "id": id.uuidString, "due": due?.timeIntervalSince1970 ?? -1, "hasTime": hasTime, "alert": alert ?? -1]
         }
     }
 
@@ -36,6 +40,10 @@ nonisolated enum WatchAction: Equatable, Sendable {
         case "setCategory":
             guard let raw = userInfo["category"] as? String, let cat = MemoCategory(rawValue: raw) else { return nil }
             self = .setCategory(id, cat)
+        case "setDue":
+            let raw = userInfo["due"] as? Double ?? -1
+            let alert = userInfo["alert"] as? Int ?? -1
+            self = .setDue(id, raw < 0 ? nil : Date(timeIntervalSince1970: raw), hasTime: userInfo["hasTime"] as? Bool ?? true, alert: alert < 0 ? nil : alert)
         default: return nil
         }
     }

@@ -231,7 +231,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     nonisolated private static func legacyTranscribe(_ url: URL) async -> String? {
         guard await ensureSpeechAuthorized() else { return nil }
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { return nil }
+        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+            print("[utter] recognizer unavailable")
+            return nil
+        }
 
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = false
@@ -241,12 +244,14 @@ final class SpeechManager: NSObject, ObservableObject {
             _ = recognizer.recognitionTask(with: request) { result, error in
                 if let result, result.isFinal {
                     once.run { cont.resume(returning: result.bestTranscription.formattedString) }
-                } else if error != nil {
+                } else if let error {
+                    print("[utter] legacy transcribe failed: \(error)")
                     once.run { cont.resume(returning: nil) }
                 }
             }
         }
         withExtendedLifetime(recognizer) {}
+        print("[utter] legacy transcript: \(text ?? "nil")")
         return text
     }
 }

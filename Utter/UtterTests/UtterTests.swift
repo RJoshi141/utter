@@ -193,3 +193,72 @@ struct WatchSyncTests {
         #expect(MemoSnapshot.decode(MemoSnapshot.encode(memos))?.count == 2)
     }
 }
+
+struct ReminderDueTests {
+    /// Monday Dec 14 2026, 6pm.
+    let said: Date = {
+        var c = DateComponents(year: 2026, month: 12, day: 14, hour: 18)
+        c.calendar = .current
+        return c.date!
+    }()
+
+    private func due(_ text: String) -> ReminderDue.Due? {
+        ReminderDue.due(for: VoiceMemo(text: text, category: .reminder, date: said))
+    }
+
+    private func parts(_ date: Date) -> DateComponents {
+        Calendar.current.dateComponents([.day, .hour, .minute], from: date)
+    }
+
+    @Test func tomorrowAtSpelledHour() throws {
+        let d = try #require(due("remind me to call the dentist tomorrow at nine"))
+        #expect(d.hasTime)
+        #expect(parts(d.date).day == 15)
+        #expect(parts(d.date).hour == 9)
+    }
+
+    @Test func weekdayCountsFromWhenSaid() throws {
+        let d = try #require(due("dentist appointment thursday at 3pm"))
+        #expect(parts(d.date).day == 17)
+        #expect(parts(d.date).hour == 15)
+    }
+
+    @Test func timeOnlyRollsToNextDay() throws {
+        let d = try #require(due("call mom at 5pm"))
+        #expect(parts(d.date).day == 15) // 5pm already passed at 6pm
+    }
+
+    @Test func dayWithoutTime() throws {
+        let d = try #require(due("renew the passport tomorrow"))
+        #expect(!d.hasTime)
+        #expect(parts(d.date).day == 15)
+    }
+
+    @Test func noDate() {
+        #expect(due("remind me to renew the passport") == nil)
+    }
+}
+
+struct PickedDueTests {
+    @Test func pickedDateWinsOverWords() throws {
+        let picked = Date(timeIntervalSince1970: 1_800_000_000)
+        let memo = VoiceMemo(text: "call the dentist tomorrow at nine", category: .reminder, due: picked, dueHasTime: false)
+        let due = try #require(ReminderDue.due(for: memo))
+        #expect(due.date == picked)
+        #expect(!due.hasTime)
+    }
+
+    @Test func setDueRoundTripsThroughUserInfo() {
+        let id = UUID()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        for action in [WatchAction.setDue(id, date, hasTime: true, alert: 10), .setDue(id, nil, hasTime: false, alert: nil)] {
+            #expect(WatchAction(userInfo: action.userInfo) == action)
+        }
+    }
+
+    @Test func dueSurvivesCoding() throws {
+        let memo = VoiceMemo(text: "x", category: .reminder, due: Date(timeIntervalSince1970: 1_800_000_000), dueHasTime: false)
+        let back = try JSONDecoder().decode(VoiceMemo.self, from: JSONEncoder().encode(memo))
+        #expect(back == memo)
+    }
+}

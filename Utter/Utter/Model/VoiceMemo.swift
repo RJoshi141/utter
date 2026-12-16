@@ -14,6 +14,12 @@ nonisolated struct VoiceMemo: Identifiable, Codable, Hashable, Sendable {
     var date: Date
     var isDone: Bool
     var fromWatch: Bool
+    /// When a reminder is for, if picked by hand. Otherwise it's read from the words.
+    var due: Date?
+    /// False when only a day was picked.
+    var dueHasTime: Bool
+    /// Minutes before `due` to alert (0 = at the time); nil = no alert.
+    var alert: Int?
 
     init(
         id: UUID = UUID(),
@@ -21,7 +27,10 @@ nonisolated struct VoiceMemo: Identifiable, Codable, Hashable, Sendable {
         category: MemoCategory,
         date: Date = .now,
         isDone: Bool = false,
-        fromWatch: Bool = false
+        fromWatch: Bool = false,
+        due: Date? = nil,
+        dueHasTime: Bool = true,
+        alert: Int? = nil
     ) {
         self.id = id
         self.text = text
@@ -29,10 +38,13 @@ nonisolated struct VoiceMemo: Identifiable, Codable, Hashable, Sendable {
         self.date = date
         self.isDone = isDone
         self.fromWatch = fromWatch
+        self.due = due
+        self.dueHasTime = dueHasTime
+        self.alert = alert
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, category, date, isDone, fromWatch
+        case id, text, category, date, isDone, fromWatch, due, dueHasTime, alert
     }
 
     /// Backward compatible with memos saved by earlier versions (no `fromWatch`, string categories).
@@ -44,5 +56,8 @@ nonisolated struct VoiceMemo: Identifiable, Codable, Hashable, Sendable {
         date = try c.decodeIfPresent(Date.self, forKey: .date) ?? .now
         isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
         fromWatch = try c.decodeIfPresent(Bool.self, forKey: .fromWatch) ?? false
+        due = try c.decodeIfPresent(Date.self, forKey: .due)
+        dueHasTime = try c.decodeIfPresent(Bool.self, forKey: .dueHasTime) ?? true
+        alert = try c.decodeIfPresent(Int.self, forKey: .alert)
     }
 }

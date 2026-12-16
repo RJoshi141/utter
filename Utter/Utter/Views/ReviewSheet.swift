@@ -25,7 +25,8 @@ struct ReviewDraft: Identifiable {
 }
 
 enum ReviewOutcome {
-    case save(text: String, category: MemoCategory)
+    /// `due` is only set for reminders.
+    case save(text: String, category: MemoCategory, due: Date?, dueHasTime: Bool, alert: Int?)
     case toss
 }
 
@@ -37,6 +38,12 @@ struct ReviewSheet: View {
     @State private var category: MemoCategory
     @State private var userPicked = false
     @State private var confirmToss = false
+    /// A reminder's date. Starts from a picked date, else what the words say.
+    @State private var due: Date?
+    @State private var dueHasTime = true
+    /// Once touched, stop re-reading the date from the words.
+    @State private var duePicked = false
+    @State private var alert: Int? = 10
     @FocusState private var editing: Bool
     @Namespace private var chipSpace
     @Environment(\.dismiss) private var dismiss
@@ -46,7 +53,32 @@ struct ReviewSheet: View {
         self.onFinish = onFinish
         _text = State(initialValue: draft.text)
         _category = State(initialValue: draft.category)
-        if case .edit = draft.source { _userPicked = State(initialValue: true) }
+        if case .edit(let memo) = draft.source {
+            _userPicked = State(initialValue: true)
+            if memo.category == .reminder { _alert = State(initialValue: memo.alert) }
+            if memo.due != nil {
+                _due = State(initialValue: memo.due)
+                _dueHasTime = State(initialValue: memo.dueHasTime)
+                _duePicked = State(initialValue: true)
+            }
+        }
+        if !Self.duePickedInitially(draft), let parsed = ReminderDue.parsed(VoiceMemo(text: draft.text, category: .reminder, date: Self.saidDate(draft))) {
+            _due = State(initialValue: parsed.date)
+            _dueHasTime = State(initialValue: parsed.hasTime)
+        }
+    }
+
+    private static func duePickedInitially(_ draft: ReviewDraft) -> Bool {
+        if case .edit(let memo) = draft.source { return memo.due != nil }
+        return false
+    }
+
+    private static func saidDate(_ draft: ReviewDraft) -> Date {
+        switch draft.source {
+        case .edit(let memo): memo.date
+        case .clip(let clip): clip.date
+        case .live: .now
+        }
     }
 
     private var title: String {
@@ -87,6 +119,10 @@ struct ReviewSheet: View {
                 .focused($editing)
                 .padding(.top, 20)
                 .onChange(of: text) { _, newText in
+                    if !duePicked, let parsed = ReminderDue.parsed(VoiceMemo(text: newText, category: .reminder, date: Self.saidDate(draft))) {
+                        due = parsed.date
+                        dueHasTime = parsed.hasTime
+                    }
                     // Keep following the guess until the person picks a category.
                     guard !userPicked else { return }
                     withAnimation(Theme.snappy) { category = Categorizer.category(for: newText) }
@@ -120,6 +156,12 @@ struct ReviewSheet: View {
             .padding(.top, 10)
             .sensoryFeedback(.selection, trigger: category)
 
+            if category == .reminder {
+                whenRow
+                    .padding(.top, 22)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             Spacer(minLength: 24)
 
             HStack(spacing: 12) {
@@ -141,7 +183,8 @@ struct ReviewSheet: View {
                 .buttonStyle(PressableStyle())
 
                 Button {
-                    onFinish(.save(text: text.trimmed, category: category))
+                    let isReminder = category == .reminder
+                    onFinish(.save(text: text.trimmed, category: category, due: isReminder ? due : nil, dueHasTime: dueHasTime, alert: isReminder && due != nil ? alert : nil))
                     dismiss()
                 } label: {
                     PrimaryPill(title: "save", systemImage: "arrow.down")
@@ -154,7 +197,8 @@ struct ReviewSheet: View {
         }
         .foregroundStyle(Theme.paper)
         .padding(.horizontal, 24)
-        .presentationDetents([.fraction(0.6), .large])
+        .presentationDetents([.fraction(0.7), .large])
+        .animation(Theme.snappy, value: category)
         .presentationBackground(Theme.raised)
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
@@ -173,6 +217,62 @@ struct ReviewSheet: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { if draft.heardNothing { editing = true } }
+    }
+
+    /// When a reminder is for: a date, an optional time, or nothing yet.
+    @ViewBuilder
+    private var whenRow: some View {
+        let tint = MemoCategory.reminder.tint
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("when")
+            if let current = due {
+                HStack {
+                    Text(ReminderDue.label(for: VoiceMemo(text: "", category: .reminder, due: current, dueHasTime: dueHasTime)))
+                        .font(Theme.rounded(16, .heavy))
+                        .foregroundStyle(tint)
+                        .contentTransition(.numericText())
+                    Spacer()
+                    Button {
+                        withAnimation(Theme.snappy) { due = nil; duePicked = true }
+                    } label: {
+                        Text("no date")
+                            .font(Theme.rounded(13, .bold))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+                WhenPicker(
+                    date: Binding(get: { current }, set: { due = $0; duePicked = true }),
+                    hasTime: Binding(get: { dueHasTime }, set: { dueHasTime = $0; duePicked = true })
+                )
+                Eyebrow("alert").padding(.top, 6)
+                AlertChips(selection: $alert)
+            } else {
+                Button {
+                    withAnimation(Theme.snappy) {
+                        due = Self.suggestedDue()
+                        dueHasTime = true
+                        duePicked = true
+                    }
+                } label: {
+                    Label("pick a date & time", systemImage: "calendar.badge.plus")
+                        .font(Theme.rounded(15, .heavy))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(tint))
+                }
+                .buttonStyle(PressableStyle())
+            }
+        }
+        .sensoryFeedback(.selection, trigger: dueHasTime)
+    }
+
+    /// Tomorrow at 9am: a sensible first guess.
+    static func suggestedDue() -> Date {
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: .now)) ?? .now
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     private var isEdit: Bool {

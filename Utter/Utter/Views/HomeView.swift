@@ -15,7 +15,11 @@ struct HomeView: View {
     @Binding var isCapturing: Bool
     @Binding var captureStart: Date
 
+    #if DEBUG
+    @State private var filter: MemoCategory? = UserDefaults.standard.string(forKey: "homeFilter").flatMap(MemoCategory.init(rawValue:))
+    #else
     @State private var filter: MemoCategory? = nil
+    #endif
     @State private var draft: ReviewDraft?
     @State private var pressStart: Date?
     @State private var toast: String?
@@ -24,6 +28,8 @@ struct HomeView: View {
     @State private var pendingClipToss: MemoStore.Clip?
     @State private var savedCount = 0
     @State private var showPermissionAlert = false
+    @State private var calendarMemo: VoiceMemo?
+    @State private var confetti = 0
     @Namespace private var chipSpace
     @Environment(\.openURL) private var openURL
 
@@ -39,6 +45,26 @@ struct HomeView: View {
 
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { shutterBar }
+        .overlay { ConfettiBurst(trigger: confetti).ignoresSafeArea() }
+        .sensoryFeedback(.success, trigger: confetti)
+        #if DEBUG
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "previewCalendar") {
+                calendarMemo = store.memos.first { $0.category == .reminder && !$0.isDone }
+            }
+        }
+        #endif
+        .sheet(item: $calendarMemo) { memo in
+            AddToCalendarSheet(memo: memo) { date, hasTime, _ in
+                // The card follows what went on the calendar. Calendar does the
+                // alerting now, so utter's own alert steps aside.
+                guard var current = store.memos.first(where: { $0.id == memo.id }) else { return }
+                current.due = date
+                current.dueHasTime = hasTime
+                current.alert = nil
+                withAnimation(Theme.snappy) { store.update(current) }
+            }
+        }
         .sheet(item: $draft) { draft in
             ReviewSheet(draft: draft) { outcome in finish(draft, with: outcome) }
         }
@@ -119,15 +145,12 @@ struct HomeView: View {
         return store.memos.filter { $0.category == filter }
     }
 
-    private var sections: [(title: String, memos: [VoiceMemo])] {
-        let cal = Calendar.current
-        let grouped = Dictionary(grouping: visibleMemos) { cal.startOfDay(for: $0.date) }
-        return grouped.keys.sorted(by: >).map { day in
-            let title: String
-            if cal.isDateInToday(day) { title = "today" }
-            else if cal.isDateInYesterday(day) { title = "yesterday" }
-            else { title = day.formatted(.dateTime.month(.abbreviated).day()).lowercased() }
-            return (title, grouped[day]!.sorted { $0.date > $1.date })
+    /// One section per category, each in its own style.
+    private var groups: [(category: MemoCategory, memos: [VoiceMemo])] {
+        MemoCategory.displayOrder.compactMap { cat in
+            guard filter == nil || filter == cat else { return nil }
+            let memos = ThoughtOrder.sorted(store.memos.filter { $0.category == cat })
+            return memos.isEmpty ? nil : (cat, memos)
         }
     }
 
@@ -149,41 +172,29 @@ struct HomeView: View {
                 }
             }
 
-            ForEach(sections, id: \.title) { section in
+            ForEach(groups, id: \.category) { group in
                 Section {
-                    ForEach(section.memos) { memo in
-                        MemoRow(memo: memo) {
-                            withAnimation(Theme.snappy) { store.toggleDone(memo) }
-                        }
-                        .onTapGesture { edit(memo) }
-                        .swipeActions(edge: .leading) {
-                            Button {
-                                withAnimation(Theme.snappy) { store.toggleDone(memo) }
-                            } label: {
-                                // iOS repaints swipe icons white; a pre-colored image
-                                // keeps it black on the white button (same as the Watch).
-                                Image(uiImage: Self.blackSymbol(memo.isDone ? "arrow.uturn.backward" : "checkmark"))
-                                    .accessibilityLabel(memo.isDone ? "undo" : "done")
-                            }
-                            .tint(Theme.paper)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button {
-                                pendingDelete = memo
-                            } label: {
-                                Image(systemName: Icon.delete)
-                                    .accessibilityLabel("delete")
-                            }
-                            .tint(Theme.danger)
-                        }
-                        .listRowStyle()
+                    if group.category == .todo {
+                        TodoSheetHeader(open: group.memos.filter { !$0.isDone }.count, total: group.memos.count)
+                            .background(PaperSheet(position: .top))
+                            .listRowStyle(top: 0, bottom: 0)
+                    }
+                    ForEach(Array(group.memos.enumerated()), id: \.element.id) { index, memo in
+                        thought(memo, index: index, isLast: index == group.memos.count - 1)
+                            .contentShape(Rectangle())
+                            .onTapGesture { edit(memo) }
+                            .thoughtSwipes(memo: memo, toggle: { toggle(memo) }, delete: { pendingDelete = memo })
                     }
                 } header: {
-                    sectionHeader(section.title)
+                    // The checklist sheet carries its own title.
+                    if group.category != .todo {
+                        sectionHeader(group.category.sectionTitle, glyph: group.category)
+                    }
                 }
             }
         }
         .listStyle(.plain)
+        .listSectionSpacing(8)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .overlay {
@@ -194,8 +205,58 @@ struct HomeView: View {
         .animation(Theme.snappy, value: filter)
     }
 
-    private func sectionHeader(_ title: String, icon: String? = nil) -> some View {
-        Eyebrow(title, icon: icon)
+    @ViewBuilder
+    private func thought(_ memo: VoiceMemo, index: Int, isLast: Bool) -> some View {
+        switch memo.category {
+        case .todo:
+            TodoLine(memo: memo) { toggle(memo) }
+                .background(PaperSheet(position: isLast ? .bottom : .middle))
+                .listRowStyle(top: 0, bottom: isLast ? 6 : 0)
+        case .reminder:
+            ReminderCard(memo: memo) {
+                Button { calendarMemo = memo } label: {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(memo.category.tint))
+                }
+                .buttonStyle(PressableStyle(scale: 0.85))
+                .accessibilityLabel("Add to Calendar")
+            }
+            .listRowStyle()
+        case .idea:
+            IdeaNote(memo: memo)
+                // Scatter the pile a little.
+                .padding(.leading, index.isMultiple(of: 2) ? 0 : 28)
+                .padding(.trailing, index.isMultiple(of: 2) ? 28 : 0)
+                .padding(.vertical, 6)
+                .listRowStyle()
+        case .note:
+            NoteCard(memo: memo)
+                .listRowStyle()
+        }
+    }
+
+    private func toggle(_ memo: VoiceMemo) {
+        let finishesTodos = memo.category == .todo && !memo.isDone
+            && store.memos.filter { $0.category == .todo && !$0.isDone }.count == 1
+        withAnimation(Theme.snappy) { store.toggleDone(memo) }
+        if finishesTodos { confetti += 1 }
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ title: String, icon: String? = nil, glyph category: MemoCategory? = nil) -> some View {
+        Group {
+            if let category {
+                HStack(spacing: 6) {
+                    Glyph(category.glyphKind).fill(category.tint).frame(width: 12, height: 12)
+                    Eyebrow(title)
+                }
+            } else {
+                Eyebrow(title, icon: icon)
+            }
+        }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
             .padding(.top, 6)
@@ -344,20 +405,23 @@ struct HomeView: View {
     private func finish(_ draft: ReviewDraft, with outcome: ReviewOutcome) {
         withAnimation(Theme.bouncy) {
             switch (draft.source, outcome) {
-            case (.live, .save(let text, let category)):
-                store.add(text, category: category)
+            case (.live, .save(let text, let category, let due, let hasTime, let alert)):
+                store.add(text, category: category, due: due, dueHasTime: hasTime, alert: alert)
                 saved(category)
             case (.live, .toss):
                 speech.transcript = ""
-            case (.clip(let clip), .save(let text, let category)):
-                store.add(text, category: category, fromWatch: true)
+            case (.clip(let clip), .save(let text, let category, let due, let hasTime, let alert)):
+                store.add(text, category: category, fromWatch: true, due: due, dueHasTime: hasTime, alert: alert)
                 store.resolve(clip)
                 saved(category)
             case (.clip(let clip), .toss):
                 store.resolve(clip)
-            case (.edit(var memo), .save(let text, let category)):
+            case (.edit(var memo), .save(let text, let category, let due, let hasTime, let alert)):
                 memo.text = text
                 memo.category = category
+                memo.due = due
+                memo.dueHasTime = hasTime
+                memo.alert = alert
                 store.update(memo)
             case (.edit(let memo), .toss):
                 store.delete(memo)
@@ -385,10 +449,29 @@ struct HomeView: View {
 }
 
 private extension View {
-    func listRowStyle() -> some View {
+    func listRowStyle(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {
         listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 5, leading: 18, bottom: 5, trailing: 18))
+            .listRowInsets(EdgeInsets(top: top, leading: 18, bottom: bottom, trailing: 18))
+    }
+
+    func thoughtSwipes(memo: VoiceMemo, toggle: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
+        swipeActions(edge: .leading) {
+            Button(action: toggle) {
+                // iOS repaints swipe icons white; a pre-colored image
+                // keeps it black on the white button (same as the Watch).
+                Image(uiImage: HomeView.blackSymbol(memo.isDone ? "arrow.uturn.backward" : "checkmark"))
+                    .accessibilityLabel(memo.isDone ? "undo" : "done")
+            }
+            .tint(Theme.paper)
+        }
+        .swipeActions(edge: .trailing) {
+            Button(action: delete) {
+                Image(systemName: Icon.delete)
+                    .accessibilityLabel("delete")
+            }
+            .tint(Theme.danger)
+        }
     }
 }
 

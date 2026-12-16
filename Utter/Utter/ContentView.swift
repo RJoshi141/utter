@@ -9,7 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var connectivity: PhoneConnectivityManager
-    @StateObject private var store = MemoStore()
+    @StateObject private var store = MemoStore.shared
     @AppStorage("hasOnboarded") private var hasOnboarded = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -35,7 +35,10 @@ struct ContentView: View {
         .onReceive(connectivity.watchActions) { action in
             withAnimation(Theme.snappy) { store.apply(action) }
         }
-        .onReceive(store.$memos) { connectivity.push(memos: $0) }
+        .onReceive(store.$memos) { memos in
+            connectivity.push(memos: memos)
+            ReminderAlerts.sync(memos)
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { store.scanRecordings() }
         }

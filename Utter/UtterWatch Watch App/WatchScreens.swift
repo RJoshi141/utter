@@ -113,17 +113,33 @@ private struct PageTitle: View {
 struct TodayScreen: View {
     @EnvironmentObject private var sync: WatchConnectivityManager
     @State private var pendingDelete: VoiceMemo?
+    @State private var confetti = 0
+    @State private var previewDue: VoiceMemo?
 
     private var todays: [VoiceMemo] {
-        sync.memos
-            .filter { Calendar.current.isDateInToday($0.date) }
-            .sorted { $0.date > $1.date }
+        #if DEBUG
+        if let only = UserDefaults.standard.string(forKey: "todayOnly").flatMap(MemoCategory.init(rawValue:)) {
+            return sync.memos.filter { $0.category == only }
+        }
+        if UserDefaults.standard.bool(forKey: "todayShowsAll") { return sync.memos }
+        #endif
+        return sync.memos.filter { Calendar.current.isDateInToday($0.date) }
     }
 
     /// Falls back to recent memos so the page is never empty when history exists.
+    /// Grouped by category, each in its own style.
     private var shown: (title: String, memos: [VoiceMemo]) {
-        if !todays.isEmpty { return ("today.", todays) }
-        return ("recent.", Array(sync.memos.sorted { $0.date > $1.date }.prefix(8)))
+        if !todays.isEmpty { return ("today.", ThoughtOrder.sorted(todays)) }
+        let recent = sync.memos.sorted { $0.date > $1.date }.prefix(8)
+        return ("recent.", ThoughtOrder.sorted(Array(recent)))
+    }
+
+    private func toggle(_ memo: VoiceMemo) {
+        let finishesTodos = memo.category == .todo && !memo.isDone
+            && sync.memos.filter { $0.category == .todo && !$0.isDone }.count == 1
+        withAnimation(Theme.snappy) { sync.perform(.setDone(memo.id, !memo.isDone)) }
+        WatchSounds.play(memo.isDone ? .tap : .done)
+        if finishesTodos { confetti += 1 }
     }
 
     var body: some View {
@@ -160,16 +176,29 @@ struct TodayScreen: View {
                 .listRowBackground(Color.clear)
             }
 
-            ForEach(shown.memos) { memo in
+            ForEach(Array(shown.memos.enumerated()), id: \.element.id) { index, memo in
+                let startsGroup = index == 0 || shown.memos[index - 1].category != memo.category
+                if startsGroup {
+                    HStack(spacing: 4) {
+                        Glyph(memo.category.glyphKind).fill(memo.category.tint).frame(width: 10, height: 10)
+                        Text(memo.category.sectionTitle)
+                    }
+                    .font(Theme.rounded(11, .heavy))
+                    .foregroundStyle(Theme.muted)
+                    .textCase(.uppercase)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 2))
+                }
                 NavigationLink(value: memo.id) {
-                    WatchMemoRow(memo: memo)
+                    WatchThought(memo: memo)
                 }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                .listRowInsets(EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 2))
                 .swipeActions(edge: .leading) {
+                    // Only todos get ticked off.
+                    if memo.category == .todo {
                     Button {
-                        withAnimation(Theme.snappy) { sync.perform(.setDone(memo.id, !memo.isDone)) }
-                        WatchSounds.play(memo.isDone ? .tap : .done)
+                        toggle(memo)
                     } label: {
                         // watchOS repaints swipe icons white; a pre-colored
                         // image keeps it black on the white button.
@@ -178,6 +207,7 @@ struct TodayScreen: View {
                     // Undo is black on white; marking done is black on white too,
                     // so it reads against the colored card.
                     .tint(Theme.paper)
+                    }
                 }
                 .swipeActions(edge: .trailing) {
                     Button {
@@ -191,6 +221,15 @@ struct TodayScreen: View {
         }
         .listStyle(.carousel)
         .animation(Theme.snappy, value: sync.memos)
+        .overlay { ConfettiBurst(trigger: confetti, count: 40).ignoresSafeArea() }
+        #if DEBUG
+        .sheet(item: $previewDue) { memo in WatchDueSheet(memo: memo) { _, _, _ in } }
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "previewDue") {
+                previewDue = sync.memos.first { $0.category == .reminder }
+            }
+        }
+        #endif
         .sheet(item: $pendingDelete) { memo in
             WatchConfirmDelete(text: memo.text, category: memo.category) {
                 withAnimation(Theme.snappy) { sync.perform(.delete(memo.id)) }
@@ -207,42 +246,249 @@ extension TodayScreen {
     }
 }
 
-/// One thought on Today: a speech bubble tinted by its category. No rail on the
-/// Watch: the carousel list scales rows as they scroll, which would break it.
-struct WatchMemoRow: View {
+/// One thought on Today, in its category's style. Each row stands alone: the
+/// carousel list scales rows as they scroll, so nothing may span two rows.
+struct WatchThought: View {
     let memo: VoiceMemo
 
     var body: some View {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    Glyph(memo.isDone ? .check : memo.category.glyphKind)
-                        .fill(memo.category.tint)
-                        .frame(width: 10, height: 10)
-                    Text(memo.category.label)
-                        .foregroundStyle(memo.category.tint)
-                    Spacer(minLength: 4)
-                    Text(memo.date.formatted(date: .omitted, time: .shortened))
-                }
-                .font(Theme.rounded(10, .bold))
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
-
-                Text(memo.text)
-                    .font(Theme.rounded(14, .bold))
-                    .foregroundStyle(Theme.paper.opacity(memo.isDone ? 0.4 : 1))
-                    .strikethrough(memo.isDone, color: Theme.paper.opacity(0.4))
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            switch memo.category {
+            case .todo:
+                TodoLine(memo: memo, compact: true, margin: 30)
+                    .background(PaperSheet(position: .single, radius: 14, margin: 30))
+            case .reminder:
+                ReminderCard(memo: memo, compact: true)
+            case .idea:
+                IdeaNote(memo: memo, compact: true)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 3)
+            case .note:
+                NoteCard(memo: memo, compact: true)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                SpeechBubble(radius: 16, tail: 6)
-                    .fill(memo.category.tint.opacity(memo.isDone ? 0.07 : 0.2))
-            )
-            .padding(.leading, 6)
-            .animation(Theme.snappy, value: memo.isDone)
+        }
+        .animation(Theme.snappy, value: memo.isDone)
+    }
+}
+
+// MARK: - Reminder date
+
+/// "when?": a calendar page you flip through day by day, then a time chip.
+struct WatchDueSheet: View {
+    let memo: VoiceMemo
+    var onSet: (Date?, Bool, Int?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var day: Date
+    /// nil is "any time" (an all-day reminder).
+    @State private var hour: Int?
+    @State private var minute: Int
+    /// Stepping to an exact time instead of a preset.
+    @State private var custom: Bool
+    /// Minutes before; nil is no alert.
+    @State private var alert: Int?
+
+    private let cal = Calendar.current
+    private let tint = MemoCategory.reminder.tint
+    private let presets = [9, 12, 15, 18, 20]
+
+    init(memo: VoiceMemo, onSet: @escaping (Date?, Bool, Int?) -> Void) {
+        self.memo = memo
+        self.onSet = onSet
+        let cal = Calendar.current
+        _alert = State(initialValue: memo.due == nil ? 10 : memo.alert)
+        if let due = ReminderDue.due(for: memo) {
+            _day = State(initialValue: cal.startOfDay(for: due.date))
+            let c = cal.dateComponents([.hour, .minute], from: due.date)
+            _hour = State(initialValue: due.hasTime ? c.hour : nil)
+            _minute = State(initialValue: due.hasTime ? (c.minute ?? 0) : 0)
+            _custom = State(initialValue: due.hasTime && ((c.minute ?? 0) != 0 || ![9, 12, 15, 18, 20].contains(c.hour ?? 9)))
+        } else {
+            _day = State(initialValue: cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: .now)) ?? .now)
+            _hour = State(initialValue: 9)
+            _minute = State(initialValue: 0)
+            _custom = State(initialValue: false)
+        }
+    }
+
+    private var dayName: String {
+        if cal.isDateInToday(day) { return "today" }
+        if cal.isDateInTomorrow(day) { return "tomorrow" }
+        return day.formatted(.dateTime.weekday(.wide)).lowercased()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    Glyph(.reminder).fill(tint).frame(width: 13, height: 13)
+                    Text("when?")
+                        .font(Theme.display(19))
+                        .foregroundStyle(Theme.paper)
+                    Spacer()
+                }
+
+                // The page, with a flip either side.
+                HStack(spacing: 6) {
+                    flip("chevron.left", by: -1)
+                        .disabled(cal.isDateInToday(day))
+                        .opacity(cal.isDateInToday(day) ? 0.3 : 1)
+                    VStack(spacing: 4) {
+                        CalendarTile(date: day, size: 54)
+                            .id(day)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity), removal: .opacity))
+                        Text(dayName)
+                            .font(Theme.rounded(12, .heavy))
+                            .foregroundStyle(tint)
+                    }
+                    .frame(maxWidth: .infinity)
+                    flip("chevron.right", by: 1)
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
+                    timeChip("any time", selected: hour == nil) { hour = nil; custom = false }
+                    ForEach(presets, id: \.self) { preset in
+                        timeChip(presetLabel(preset), selected: !custom && hour == preset && minute == 0) {
+                            hour = preset
+                            minute = 0
+                            custom = false
+                        }
+                    }
+                }
+                timeChip(custom ? "exact time" : "other time…", selected: custom) {
+                    if hour == nil { hour = 9 }
+                    custom = true
+                }
+
+                if custom, let hour {
+                    // Step to any time, 15 minutes a tap.
+                    HStack(spacing: 6) {
+                        stepper("minus", by: -15)
+                        Text(timeText(hour: hour, minute: minute))
+                            .font(Theme.rounded(20, .black))
+                            .foregroundStyle(Theme.paper)
+                            .contentTransition(.numericText())
+                            .frame(maxWidth: .infinity)
+                        stepper("plus", by: 15)
+                    }
+                    .transition(.opacity)
+                }
+
+                Group {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bell.fill").font(.system(size: 9, weight: .bold))
+                        Text("ALERT")
+                    }
+                    .font(Theme.rounded(10, .bold))
+                    .tracking(1)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 2), spacing: 5) {
+                        ForEach([(String, Int?)](arrayLiteral: ("none", nil), ("at time", 0), ("10 min", 10), ("1 hr", 60)), id: \.0) { option in
+                            timeChip(option.0, selected: alert == option.1) { alert = option.1 }
+                        }
+                    }
+                }
+
+                Button {
+                    if let hour {
+                        onSet(cal.date(bySettingHour: hour, minute: minute, second: 0, of: day), true, alert)
+                    } else {
+                        onSet(day, false, alert)
+                    }
+                    dismiss()
+                } label: {
+                    Text("set")
+                        .font(Theme.rounded(15, .heavy))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(tint))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+
+                Button {
+                    onSet(nil, true, nil)
+                    dismiss()
+                } label: {
+                    Text("no date")
+                        .font(Theme.rounded(13, .bold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func presetLabel(_ hour: Int) -> String {
+        hour == 12 ? "noon" : timeText(hour: hour, minute: 0)
+    }
+
+    private func timeText(hour: Int, minute: Int) -> String {
+        let date = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        return minute == 0
+            ? date.formatted(.dateTime.hour()).lowercased().replacingOccurrences(of: " ", with: "")
+            : date.formatted(date: .omitted, time: .shortened).lowercased()
+    }
+
+    private func timeChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(Theme.snappy) { action() }
+            WatchSounds.play(.tap)
+        } label: {
+            Text(title)
+                .font(Theme.rounded(13, .heavy))
+                .foregroundStyle(selected ? Theme.ink : Theme.paper)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(selected ? tint : Theme.surface))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func stepper(_ icon: String, by minutes: Int) -> some View {
+        Button {
+            guard let current = hour else { return }
+            let total = ((current * 60 + minute + minutes) % 1440 + 1440) % 1440
+            withAnimation(Theme.snappy) {
+                hour = total / 60
+                minute = total % 60
+            }
+            WatchSounds.play(.tap)
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(tint))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(minutes < 0 ? "15 minutes earlier" : "15 minutes later")
+    }
+
+    private func flip(_ icon: String, by days: Int) -> some View {
+        Button {
+            withAnimation(Theme.bouncy) {
+                day = cal.date(byAdding: .day, value: days, to: day) ?? day
+            }
+            WatchSounds.play(.tap)
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(Theme.paper)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Theme.surface))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(days < 0 ? "Previous day" : "Next day")
     }
 }
 
@@ -253,6 +499,8 @@ struct MemoDetailScreen: View {
     @EnvironmentObject private var sync: WatchConnectivityManager
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var pickingDue = false
+    @State private var confetti = 0
 
     var body: some View {
         if let memo = sync.memos.first(where: { $0.id == id }) {
@@ -274,9 +522,31 @@ struct MemoDetailScreen: View {
                         .foregroundStyle(Theme.paper)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    if memo.category == .reminder {
+                        Button { pickingDue = true } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "calendar")
+                                Text(ReminderDue.label(for: memo))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .font(Theme.rounded(14, .heavy))
+                            .foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(memo.category.tint))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("When: \(ReminderDue.label(for: memo))")
+                    }
+
+                    if memo.category == .todo {
                     Button {
+                        let finishesTodos = !memo.isDone
+                            && sync.memos.filter { $0.category == .todo && !$0.isDone }.count == 1
                         withAnimation(Theme.bouncy) { sync.perform(.setDone(memo.id, !memo.isDone)) }
                         WatchSounds.play(memo.isDone ? .tap : .done)
+                        if finishesTodos { confetti += 1 }
                     } label: {
                         Label(memo.isDone ? "not done" : "done", systemImage: memo.isDone ? "arrow.uturn.backward" : "checkmark")
                             .font(Theme.rounded(15, .heavy))
@@ -286,6 +556,7 @@ struct MemoDetailScreen: View {
                             .background(Capsule().fill(memo.isDone ? Theme.surface : Theme.paper))
                     }
                     .buttonStyle(.plain)
+                    }
 
                     Text("FILE UNDER")
                         .font(Theme.rounded(10, .bold))
@@ -296,8 +567,11 @@ struct MemoDetailScreen: View {
                     HStack(spacing: 0) {
                         ForEach(MemoCategory.allCases) { cat in
                             Button {
+                                let becameReminder = cat == .reminder && memo.category != .reminder
                                 withAnimation(Theme.snappy) { sync.perform(.setCategory(memo.id, cat)) }
                                 WatchSounds.play(.tap)
+                                // Filing it as a reminder asks when.
+                                if becameReminder { pickingDue = true }
                             } label: {
                                 VStack(spacing: 3) {
                                     WatchBadge(category: cat, size: 32, filled: memo.category == cat)
@@ -328,6 +602,13 @@ struct MemoDetailScreen: View {
                     .padding(.top, 6)
                 }
                 .padding(.horizontal, 4)
+            }
+            .overlay { ConfettiBurst(trigger: confetti, count: 40).ignoresSafeArea() }
+            .sheet(isPresented: $pickingDue) {
+                WatchDueSheet(memo: memo) { due, hasTime, alert in
+                    withAnimation(Theme.snappy) { sync.perform(.setDue(memo.id, due, hasTime: hasTime, alert: alert)) }
+                    WatchSounds.play(.done)
+                }
             }
             .sheet(isPresented: $confirmDelete) {
                 WatchConfirmDelete(text: memo.text, category: memo.category) {

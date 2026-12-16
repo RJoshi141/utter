@@ -13,6 +13,8 @@ import Combine
 struct UtterWatch_Watch_AppApp: App {
     @StateObject private var connectivityManager = WatchConnectivityManager()
 
+    init() { UtterFonts.register() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -111,6 +113,10 @@ final class WatchConnectivityManager: NSObject, ObservableObject, WCSessionDeleg
             case .setDone(_, let done): memos[i].isDone = done
             case .delete: memos.remove(at: i)
             case .setCategory(_, let category): memos[i].category = category
+            case .setDue(_, let due, let hasTime, let alert):
+                memos[i].due = due
+                memos[i].dueHasTime = hasTime
+                memos[i].alert = alert
             }
             cache()
         }

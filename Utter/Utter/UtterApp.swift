@@ -13,6 +13,8 @@ import Combine
 struct UtterApp: App {
     @StateObject private var connectivityManager = PhoneConnectivityManager()
 
+    init() { UtterFonts.register() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
