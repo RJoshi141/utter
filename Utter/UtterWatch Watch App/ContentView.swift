@@ -25,7 +25,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Theme.ink.ignoresSafeArea()
+            Theme.bg.ignoresSafeArea()
 
             if !hasOnboarded {
                 IntroView { withAnimation(.smooth) { hasOnboarded = true } }
@@ -89,6 +89,14 @@ struct ContentView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-previewReview") {
+                recorder.loadPreview()
+                state = .review
+            }
+        }
+        #endif
         .sheet(isPresented: $confirmToss) {
             WatchConfirmDelete(
                 title: "toss this recording?",
@@ -114,15 +122,21 @@ private struct IntroView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Wordmark(size: 24)
+                ZStack {
+                    Aura(blur: 18).frame(width: 70, height: 70)
+                    VoiceWaves(level: 0.4, colors: [.white.opacity(0), .white, .white.opacity(0)], lines: 3, speed: 1.6, thickness: 1.2, glow: false)
+                        .frame(height: 40)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
                 Text("say it.\nwe'll sort it.")
-                    .font(Theme.display(19))
-                    .tracking(-0.4)
-                    .foregroundStyle(Theme.paper)
+                    .font(Theme.poster(22))
+                    .tracking(-0.8)
+                    .foregroundStyle(Theme.fg)
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    step("1", "hold the blob")
+                    step("1", "hold the orb")
                     step("2", "say what's on your mind")
                     step("3", "let go. your phone files it")
                 }
@@ -130,11 +144,11 @@ private struct IntroView: View {
 
                 Button(action: onStart) {
                     Text("start")
-                        .font(Theme.rounded(15, .heavy))
-                        .foregroundStyle(Theme.ink)
+                        .font(Theme.rounded(15, .medium))
+                        .foregroundStyle(Theme.fg)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(Theme.paper))
+                        .glass(.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
@@ -146,13 +160,13 @@ private struct IntroView: View {
     private func step(_ n: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(n)
-                .font(Theme.rounded(12, .heavy))
-                .foregroundStyle(Theme.ink)
+                .font(Theme.rounded(12, .medium))
+                .foregroundStyle(Theme.fg)
                 .frame(width: 18, height: 18)
-                .background(Circle().fill(Theme.paper))
+                .glass(.primary, in: Circle())
             Text(text)
-                .font(Theme.rounded(13, .semibold))
-                .foregroundStyle(Theme.paper.opacity(0.8))
+                .font(Theme.rounded(13, .medium))
+                .foregroundStyle(Theme.fg.opacity(0.8))
         }
     }
 }
@@ -173,22 +187,15 @@ private struct CaptureScreen: View {
 
     var body: some View {
         ZStack {
-            // The signature inversion: paper floods out from the blob.
-            Circle()
-                .fill(Theme.paper)
-                .frame(width: 90, height: 90)
-                .scaleEffect(recording ? 4.5 : 0.01)
-                .opacity(recording ? 1 : 0)
-                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: recording)
 
             VStack(spacing: 8) {
                 ZStack {
                     if recording {
                         TimelineView(.periodic(from: startedAt, by: 1)) { context in
                             Text(clock(context.date.timeIntervalSince(startedAt)))
-                                .font(Theme.rounded(17, .heavy))
+                                .font(Theme.rounded(17, .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(Theme.fg)
                         }
                         .transition(.opacity)
                     } else {
@@ -199,27 +206,19 @@ private struct CaptureScreen: View {
                 .frame(height: 22)
 
                 ZStack {
-                    if recording {
-                        // Thinking: pastels swirl in as you speak.
-                        ThinkingBlob(
-                            level: recorder.levels.recentLevel,
-                            colorAmount: heardVoice ? 1 : min(1, Double(recorder.levels.recentLevel) * 1.6)
-                        )
-                        .transition(.opacity)
-                    } else {
-                        UtterMark(blob: Theme.paper)
-                            .transition(.opacity)
-                    }
+                    OrbButton(mode: recording ? .recording : .idle, level: recording ? recorder.levels.recentLevel : 0, core: 0.28,
+                              shadow: false)
+                        .frame(width: 130, height: 130)
                 }
-                .frame(width: 96, height: 96)
+                .frame(width: 130, height: 130)
                 .onChange(of: recorder.levels.recentLevel) { _, level in
                     if recording && level > 0.35 { heardVoice = true }
                 }
                 .scaleEffect(pressStart != nil && !recording ? 0.92 : 1)
 
                 Text(hint ?? (recording ? (heardVoice ? "thinking…" : "let go to save") : "hold to talk"))
-                    .font(Theme.rounded(13, .bold))
-                    .foregroundStyle(recording ? Theme.ink.opacity(0.5) : Theme.muted)
+                    .font(Theme.rounded(13, .medium))
+                    .foregroundStyle(Theme.text2)
                     .contentTransition(.opacity)
             }
             .animation(Theme.snappy, value: recording)
@@ -291,41 +290,66 @@ private struct ReviewScreen: View {
     var onSend: () -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text("keep it?")
-                .font(Theme.display(22))
-                .tracking(-0.5)
-                .foregroundStyle(Theme.paper)
-            Text(duration)
-                .font(Theme.rounded(13, .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.muted)
+        ZStack {
+            // The voice you just left, still glowing.
+            Aura(level: recorder.isPlaying ? 0.4 : 0, blur: 30)
+                .frame(width: 150, height: 150)
+                .offset(y: -40)
+                .opacity(0.55)
 
-            HStack(spacing: 10) {
-                Button(action: onToss) {
-                    roundIcon("xmark", fill: Theme.surface, ink: Theme.paper)
-                }
-                .accessibilityLabel("Toss")
+            VStack(spacing: 8) {
+                Text("keep it?")
+                    .font(Theme.poster(24))
+                    .tracking(-0.8)
+                    .foregroundStyle(Theme.fg)
 
+                // Your words as a voiceprint: tap to listen; it lights up as it plays.
                 Button { recorder.togglePlayback() } label: {
-                    ZStack {
-                        roundIcon(recorder.isPlaying ? "pause.fill" : "play.fill", fill: Theme.surface, ink: Theme.paper)
-                        Circle()
-                            .trim(from: 0, to: recorder.playbackProgress)
-                            .stroke(Theme.paper, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: 48, height: 48)
+                    HStack(spacing: 8) {
+                        Image(systemName: recorder.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.fg)
+                            .contentTransition(.symbolEffect(.replace))
+                        VoiceprintBars(levels: recorder.history, progress: recorder.playbackProgress, bars: 22)
+                            .frame(height: 26)
+                        Text(duration)
+                            .font(Theme.rounded(12, .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text2)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .glass(in: Capsule())
                 }
-                .accessibilityLabel(recorder.isPlaying ? "Pause" : "Play")
+                .buttonStyle(WatchPressStyle())
+                .accessibilityLabel(recorder.isPlaying ? "Pause" : "Play back")
 
-                Button(action: onSend) {
-                    roundIcon("arrow.up", fill: Theme.paper, ink: Theme.ink)
+                HStack(spacing: 14) {
+                    Button(action: onToss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.danger)
+                            .frame(width: 50, height: 50)
+                            .glass(in: Circle())
+                    }
+                    .accessibilityLabel("Toss")
+
+                    Button(action: onSend) {
+                        ZStack {
+                            Orb(grain: false, shadow: false)
+                                .frame(width: 56, height: 56)
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .frame(width: 56, height: 56)
+                    }
+                    .accessibilityLabel("Send to iPhone")
                 }
-                .accessibilityLabel("Send to iPhone")
+                .buttonStyle(WatchPressStyle())
+                .padding(.top, 4)
             }
-            .buttonStyle(WatchPressStyle())
-            .padding(.top, 10)
+            .padding(.horizontal, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -333,14 +357,6 @@ private struct ReviewScreen: View {
     private var duration: String {
         let s = max(1, Int(recorder.lastDuration.rounded()))
         return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
-    private func roundIcon(_ name: String, fill: Color, ink: Color) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 17, weight: .heavy))
-            .foregroundStyle(ink)
-            .frame(width: 48, height: 48)
-            .background(Circle().fill(fill))
     }
 }
 
@@ -375,34 +391,31 @@ private struct SendingScreen: View {
             ZStack {
                 switch state {
                 case .idle, .sending:
-                    UtterMark(calm: 0.12)
-                        .frame(width: 70, height: 70)
-                        .transition(.scale.combined(with: .opacity))
-                case .sent where sorted != nil:
-                    let memo = sorted!
                     ZStack {
-                        BlobView(calm: 0.03, color: memo.category.tint)
-                        Glyph(memo.category.glyphKind)
-                            .fill(Theme.ink)
-                            .frame(width: 30, height: 30)
+                        Orb(speed: state == .sending ? 2.5 : 1)
+                            .frame(width: 64, height: 64)
                     }
                     .frame(width: 70, height: 70)
+                    .transition(.scale.combined(with: .opacity))
+                case .sent where sorted != nil:
+                    let memo = sorted!
+                    KindOrb(kind: memo.category, size: 70, live: true, symbol: true)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
                 case .sent, .queued:
                     ZStack {
-                        BlobView(calm: 0.03, color: Theme.paper)
+                        Orb()
                         Image(systemName: state == .sent ? "checkmark" : "clock")
-                            .font(.system(size: 26, weight: .heavy))
-                            .foregroundStyle(Theme.ink)
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(.white)
                     }
                     .frame(width: 70, height: 70)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
                 case .failed:
                     ZStack {
-                        BlobView(calm: 0.03, color: Theme.surface)
+                        Circle().fill(Theme.sunken)
                         Image(systemName: "exclamationmark")
-                            .font(.system(size: 26, weight: .heavy))
-                            .foregroundStyle(Theme.paper)
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(Theme.fg)
                     }
                     .frame(width: 70, height: 70)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -412,23 +425,23 @@ private struct SendingScreen: View {
 
             Text(title)
                 .font(Theme.display(20))
-                .foregroundStyle(Theme.paper)
+                .foregroundStyle(Theme.fg)
                 .contentTransition(.opacity)
             Text(subtitle)
-                .font(Theme.rounded(12, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.rounded(12, .medium))
+                .foregroundStyle(Theme.text2)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
 
             if state == .failed {
                 Button("try again", action: retry)
-                    .font(Theme.rounded(14, .heavy))
-                    .foregroundStyle(Theme.ink)
+                    .font(Theme.rounded(14, .medium))
+                    .foregroundStyle(Theme.fg)
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(Theme.paper))
+                    .glass(.primary, in: Capsule())
             }
         }
         .padding(.horizontal, 8)

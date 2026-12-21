@@ -19,15 +19,28 @@ struct WatchBadge: View {
     var done = false
 
     var body: some View {
-        ZStack {
-            BlobShape(phase: category.blobPhase, amplitude: 0.1)
-                .fill(filled ? category.tint : category.tint.opacity(0.18))
-            Glyph(done ? .check : category.glyphKind)
-                .fill(filled ? Theme.ink : category.tint)
-                .frame(width: size * 0.5, height: size * 0.5)
+        Group {
+            if filled {
+                KindOrb(kind: category, size: size, symbol: !done)
+            } else if !Theme.isLight {
+                KindOrb(kind: category, size: size, symbol: !done).opacity(0.45)
+            } else {
+                // Not chosen: a white disc with the glyph in the kind's deep colour.
+                Image(systemName: category.glyph)
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(category.gradient[2])
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(.white))
+                    .shadow(color: Theme.shadow, radius: 4, y: 2)
+            }
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+            .overlay {
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: size * 0.42, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
     }
 }
 
@@ -44,25 +57,23 @@ struct WatchConfirmDelete: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                ZStack {
-                    BlobShape(phase: 2.6, amplitude: 0.1).fill(Theme.danger)
-                    Image(systemName: Icon.delete)
-                        .font(.system(size: 18, weight: .heavy))
-                        .foregroundStyle(Theme.ink)
-                }
-                .frame(width: 46, height: 46)
+                Image(systemName: Icon.delete)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.danger)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(Theme.danger.opacity(0.18)))
 
                 Text(title)
                     .font(Theme.display(18))
                     .tracking(-0.4)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.paper)
+                    .foregroundStyle(Theme.fg)
 
                 HStack(alignment: .top, spacing: 6) {
                     if let category { WatchBadge(category: category, size: 16) }
                     Text("\u{201C}\(text)\u{201D}")
-                        .font(Theme.rounded(12, .semibold))
-                        .foregroundStyle(Theme.muted)
+                        .font(Theme.rounded(12, .medium))
+                        .foregroundStyle(Theme.text2)
                         .lineLimit(3)
                 }
 
@@ -72,22 +83,22 @@ struct WatchConfirmDelete: View {
                     dismiss()
                 } label: {
                     Label(confirmTitle, systemImage: Icon.delete)
-                        .font(Theme.rounded(15, .heavy))
-                        .foregroundStyle(Theme.ink)
+                        .font(Theme.rounded(15, .medium))
+                        .foregroundStyle(Theme.fg)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(Theme.danger))
+                        .glass(.primary, tint: Theme.danger, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
 
                 Button { dismiss() } label: {
                     Text("keep it")
-                        .font(Theme.rounded(15, .heavy))
-                        .foregroundStyle(Theme.paper)
+                        .font(Theme.rounded(15, .medium))
+                        .foregroundStyle(Theme.fg)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(Theme.surface))
+                        .glass(in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -101,9 +112,9 @@ private struct PageTitle: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(Theme.display(22))
-            .tracking(-0.5)
-            .foregroundStyle(Theme.paper)
+            .font(Theme.poster(24))
+            .tracking(-0.8)
+            .foregroundStyle(Theme.fg)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -149,26 +160,26 @@ struct TodayScreen: View {
                 PageTitle(text: shown.title)
                 let open = shown.memos.filter { !$0.isDone }.count
                 Text(shown.memos.isEmpty ? "nothing yet" : "\(open) open · \(shown.memos.count - open) done")
-                    .font(Theme.rounded(12, .semibold))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.rounded(12, .medium))
+                    .foregroundStyle(Theme.text2)
                     .contentTransition(.numericText())
             }
             .listRowBackground(Color.clear)
 
             if sync.outboxCount > 0 {
                 Label("\(sync.outboxCount) on the way to your phone", systemImage: "paperplane.fill")
-                    .font(Theme.rounded(12, .semibold))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.rounded(12, .medium))
+                    .foregroundStyle(Theme.text2)
                     .listRowBackground(Color.clear)
             }
 
             if shown.memos.isEmpty {
                 VStack(spacing: 8) {
-                    UtterMark(calm: 0.02, blob: Theme.surface)
+                    Orb(grain: false, shadow: false)
                         .frame(width: 44, height: 44)
                     Text("swipe up and say something.")
-                        .font(Theme.rounded(13, .semibold))
-                        .foregroundStyle(Theme.muted)
+                        .font(Theme.rounded(13, .medium))
+                        .foregroundStyle(Theme.text2)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -180,12 +191,11 @@ struct TodayScreen: View {
                 let startsGroup = index == 0 || shown.memos[index - 1].category != memo.category
                 if startsGroup {
                     HStack(spacing: 4) {
-                        Glyph(memo.category.glyphKind).fill(memo.category.tint).frame(width: 10, height: 10)
+                        KindOrb(kind: memo.category, size: 9)
                         Text(memo.category.sectionTitle)
                     }
-                    .font(Theme.rounded(11, .heavy))
-                    .foregroundStyle(Theme.muted)
-                    .textCase(.uppercase)
+                    .font(Theme.rounded(12, .medium))
+                    .foregroundStyle(Theme.text2)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 2))
                 }
@@ -206,7 +216,7 @@ struct TodayScreen: View {
                     }
                     // Undo is black on white; marking done is black on white too,
                     // so it reads against the colored card.
-                    .tint(Theme.paper)
+                    .tint(Theme.fg)
                     }
                 }
                 .swipeActions(edge: .trailing) {
@@ -240,7 +250,7 @@ struct TodayScreen: View {
 
 extension TodayScreen {
     static func blackSymbol(_ name: String) -> UIImage {
-        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .heavy)
+        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         return (UIImage(systemName: name, withConfiguration: config) ?? UIImage())
             .withTintColor(.black, renderingMode: .alwaysOriginal)
     }
@@ -252,21 +262,7 @@ struct WatchThought: View {
     let memo: VoiceMemo
 
     var body: some View {
-        Group {
-            switch memo.category {
-            case .todo:
-                TodoLine(memo: memo, compact: true, margin: 30)
-                    .background(PaperSheet(position: .single, radius: 14, margin: 30))
-            case .reminder:
-                ReminderCard(memo: memo, compact: true)
-            case .idea:
-                IdeaNote(memo: memo, compact: true)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 3)
-            case .note:
-                NoteCard(memo: memo, compact: true)
-            }
-        }
+        ThoughtRow(memo: memo, compact: true)
         .animation(Theme.snappy, value: memo.isDone)
     }
 }
@@ -321,10 +317,10 @@ struct WatchDueSheet: View {
         ScrollView {
             VStack(spacing: 10) {
                 HStack(spacing: 4) {
-                    Glyph(.reminder).fill(tint).frame(width: 13, height: 13)
+                    Image(systemName: "bell").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.isLight ? tint.mix(with: .black, by: 0.25) : tint)
                     Text("when?")
                         .font(Theme.display(19))
-                        .foregroundStyle(Theme.paper)
+                        .foregroundStyle(Theme.fg)
                     Spacer()
                 }
 
@@ -338,8 +334,8 @@ struct WatchDueSheet: View {
                             .id(day)
                             .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity), removal: .opacity))
                         Text(dayName)
-                            .font(Theme.rounded(12, .heavy))
-                            .foregroundStyle(tint)
+                            .font(Theme.rounded(12, .medium))
+                            .foregroundStyle(Theme.isLight ? tint.mix(with: .black, by: 0.25) : tint)
                     }
                     .frame(maxWidth: .infinity)
                     flip("chevron.right", by: 1)
@@ -365,8 +361,8 @@ struct WatchDueSheet: View {
                     HStack(spacing: 6) {
                         stepper("minus", by: -15)
                         Text(timeText(hour: hour, minute: minute))
-                            .font(Theme.rounded(20, .black))
-                            .foregroundStyle(Theme.paper)
+                            .font(Theme.rounded(20, .medium))
+                            .foregroundStyle(Theme.fg)
                             .contentTransition(.numericText())
                             .frame(maxWidth: .infinity)
                         stepper("plus", by: 15)
@@ -376,12 +372,12 @@ struct WatchDueSheet: View {
 
                 Group {
                     HStack(spacing: 4) {
-                        Image(systemName: "bell.fill").font(.system(size: 9, weight: .bold))
+                        Image(systemName: "bell.fill").font(.system(size: 9, weight: .medium))
                         Text("ALERT")
                     }
-                    .font(Theme.rounded(10, .bold))
+                    .font(Theme.rounded(10, .medium))
                     .tracking(1)
-                    .foregroundStyle(Theme.muted)
+                    .foregroundStyle(Theme.text2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
 
@@ -401,11 +397,11 @@ struct WatchDueSheet: View {
                     dismiss()
                 } label: {
                     Text("set")
-                        .font(Theme.rounded(15, .heavy))
-                        .foregroundStyle(Theme.ink)
+                        .font(Theme.rounded(15, .medium))
+                        .foregroundStyle(Theme.fg)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(tint))
+                        .glass(.primary, tint: tint, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
@@ -415,8 +411,8 @@ struct WatchDueSheet: View {
                     dismiss()
                 } label: {
                     Text("no date")
-                        .font(Theme.rounded(13, .bold))
-                        .foregroundStyle(Theme.muted)
+                        .font(Theme.rounded(13, .medium))
+                        .foregroundStyle(Theme.text2)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -442,13 +438,13 @@ struct WatchDueSheet: View {
             WatchSounds.play(.tap)
         } label: {
             Text(title)
-                .font(Theme.rounded(13, .heavy))
-                .foregroundStyle(selected ? Theme.ink : Theme.paper)
+                .font(Theme.rounded(13, .medium))
+                .foregroundStyle(Theme.fg)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(Capsule().fill(selected ? tint : Theme.surface))
+                .glass(selected ? .primary : .plain, tint: selected ? tint : nil, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -465,10 +461,10 @@ struct WatchDueSheet: View {
             WatchSounds.play(.tap)
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .heavy))
-                .foregroundStyle(Theme.ink)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.fg)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(tint))
+                .glass(.primary, tint: tint, in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(minutes < 0 ? "15 minutes earlier" : "15 minutes later")
@@ -482,10 +478,10 @@ struct WatchDueSheet: View {
             WatchSounds.play(.tap)
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .heavy))
-                .foregroundStyle(Theme.paper)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.fg)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Theme.surface))
+                .glass(in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(days < 0 ? "Previous day" : "Next day")
@@ -509,17 +505,17 @@ struct MemoDetailScreen: View {
                     HStack(spacing: 6) {
                         WatchBadge(category: memo.category, size: 22, filled: true)
                         Text(memo.category.label)
-                            .font(Theme.rounded(13, .heavy))
-                            .foregroundStyle(memo.category.tint)
+                            .font(Theme.rounded(13, .medium))
+                            .foregroundStyle(Theme.isLight ? memo.category.gradient[2] : memo.category.tint)
                         Spacer()
                         Text(memo.date.formatted(date: .omitted, time: .shortened))
-                            .font(Theme.rounded(12, .semibold))
-                            .foregroundStyle(Theme.muted)
+                            .font(Theme.rounded(12, .medium))
+                            .foregroundStyle(Theme.text2)
                     }
 
                     Text(memo.text)
-                        .font(Theme.rounded(18, .bold))
-                        .foregroundStyle(Theme.paper)
+                        .font(Theme.rounded(18, .medium))
+                        .foregroundStyle(Theme.fg)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if memo.category == .reminder {
@@ -530,11 +526,11 @@ struct MemoDetailScreen: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                             }
-                            .font(Theme.rounded(14, .heavy))
-                            .foregroundStyle(Theme.ink)
+                            .font(Theme.rounded(14, .medium))
+                            .foregroundStyle(Theme.fg)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Capsule().fill(memo.category.tint))
+                            .glass(.primary, tint: memo.category.tint, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("When: \(ReminderDue.label(for: memo))")
@@ -549,19 +545,19 @@ struct MemoDetailScreen: View {
                         if finishesTodos { confetti += 1 }
                     } label: {
                         Label(memo.isDone ? "not done" : "done", systemImage: memo.isDone ? "arrow.uturn.backward" : "checkmark")
-                            .font(Theme.rounded(15, .heavy))
-                            .foregroundStyle(memo.isDone ? Theme.paper : Theme.ink)
+                            .font(Theme.rounded(15, .medium))
+                            .foregroundStyle(Theme.fg)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Capsule().fill(memo.isDone ? Theme.surface : Theme.paper))
+                            .glass(memo.isDone ? .plain : .primary, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     }
 
                     Text("FILE UNDER")
-                        .font(Theme.rounded(10, .bold))
+                        .font(Theme.rounded(10, .medium))
                         .tracking(1.2)
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(Theme.text2)
                         .padding(.top, 4)
 
                     HStack(spacing: 0) {
@@ -577,8 +573,8 @@ struct MemoDetailScreen: View {
                                     WatchBadge(category: cat, size: 32, filled: memo.category == cat)
                                         .scaleEffect(memo.category == cat ? 1.08 : 1)
                                     Text(cat.label)
-                                        .font(Theme.rounded(9, .bold))
-                                        .foregroundStyle(memo.category == cat ? Theme.paper : Theme.muted)
+                                        .font(Theme.rounded(9, .medium))
+                                        .foregroundStyle(memo.category == cat ? Theme.fg : Theme.text2)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
@@ -592,11 +588,11 @@ struct MemoDetailScreen: View {
                         confirmDelete = true
                     } label: {
                         Label("delete", systemImage: Icon.delete)
-                            .font(Theme.rounded(14, .bold))
+                            .font(Theme.rounded(14, .medium))
                             .foregroundStyle(Theme.danger)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .background(Capsule().fill(Theme.surface))
+                            .glass(in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 6)
@@ -618,8 +614,8 @@ struct MemoDetailScreen: View {
             }
         } else {
             Text("this thought's gone.")
-                .font(Theme.rounded(15, .bold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.rounded(15, .medium))
+                .foregroundStyle(Theme.text2)
         }
     }
 }
@@ -637,24 +633,23 @@ struct StatsScreen: View {
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(stats.weekTotal)")
-                        .font(Theme.display(40))
+                        .font(Theme.poster(42))
                         .monospacedDigit()
                         .contentTransition(.numericText())
-                    Glyph(.thought)
-                        .fill(MemoCategory.idea.tint)
-                        .frame(width: 14, height: 14)
+                    Orb(grain: false, shadow: false)
+                        .frame(width: 12, height: 12)
                     Text(stats.weekTotal == 1 ? "thought" : "thoughts")
-                        .font(Theme.rounded(14, .bold))
-                        .foregroundStyle(Theme.muted)
+                        .font(Theme.rounded(14, .medium))
+                        .foregroundStyle(Theme.text2)
                 }
-                .foregroundStyle(Theme.paper)
+                .foregroundStyle(Theme.fg)
 
                 weekBars(stats)
 
                 HStack(spacing: 8) {
-                    pill(icon: Icon.streak, accent: MemoCategory.reminder.tint,
+                    pill(icon: Icon.streak, accent: MemoCategory.reminder.gradient[2],
                          value: "\(stats.streak)", label: "day streak")
-                    pill(icon: Icon.peak, accent: MemoCategory.note.tint,
+                    pill(icon: Icon.peak, accent: MemoCategory.note.gradient[2],
                          value: stats.busiestHour.map(MemoStats.hourLabel) ?? "–", label: "peak hour")
                 }
 
@@ -673,11 +668,13 @@ struct StatsScreen: View {
                 let today = Calendar.current.isDateInToday(day.date)
                 VStack(spacing: 4) {
                     Capsule()
-                        .fill(today ? Theme.paper : Theme.paper.opacity(day.count > 0 ? 0.45 : 0.12))
+                        .fill(today
+                              ? AnyShapeStyle(LinearGradient(colors: [Theme.brand[2], Theme.brand[1]], startPoint: .top, endPoint: .bottom))
+                              : AnyShapeStyle(Theme.fg.opacity(day.count > 0 ? 0.35 : 0.12)))
                         .frame(height: max(5, 42 * CGFloat(day.count) / CGFloat(peak)))
                     Text(String(day.date.formatted(.dateTime.weekday(.narrow))).lowercased())
-                        .font(Theme.rounded(10, .bold))
-                        .foregroundStyle(today ? Theme.paper : Theme.muted)
+                        .font(Theme.rounded(10, .medium))
+                        .foregroundStyle(today ? Theme.fg : Theme.text2)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
@@ -690,19 +687,21 @@ struct StatsScreen: View {
     private func pill(icon: String, accent: Color, value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .heavy))
-                .foregroundStyle(accent)
-                .padding(.bottom, 2)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(accent))
+                .padding(.bottom, 4)
             Text(value)
                 .font(Theme.display(20))
-                .foregroundStyle(Theme.paper)
+                .foregroundStyle(Theme.fg)
             Text(label)
-                .font(Theme.rounded(11, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.rounded(11, .medium))
+                .foregroundStyle(Theme.text2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.raised))
+        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -722,15 +721,18 @@ struct StatsScreen: View {
         return HStack(spacing: 12) {
             ZStack {
                 ForEach(segments, id: \.0.id) { share, from, to in
-                    // A clean circle; segments have soft, round ends.
+                    // Thin arcs of each kind's colour, a planet riding each one.
                     Circle()
                         .trim(from: from + gap / 2, to: max(from + gap / 2 + 0.001, to - gap / 2))
-                        .stroke(share.category.tint, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                        .stroke(share.category.tint.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                    KindOrb(kind: share.category, size: 12)
+                        .offset(y: -32)
+                        .rotationEffect(.degrees(360 * (from + to) / 2))
                 }
                 Text("\(stats.total)")
-                    .font(Theme.display(16))
-                    .foregroundStyle(Theme.paper)
+                    .font(Theme.poster(18))
+                    .foregroundStyle(Theme.fg)
             }
             .frame(width: 64, height: 64)
             .accessibilityHidden(true)
@@ -740,13 +742,13 @@ struct StatsScreen: View {
                     HStack(spacing: 6) {
                         WatchBadge(category: share.category, size: 18)
                         Text(share.category.plural)
-                            .font(Theme.rounded(11, .bold))
-                            .foregroundStyle(Theme.paper)
+                            .font(Theme.rounded(11, .medium))
+                            .foregroundStyle(Theme.fg)
                         Spacer(minLength: 0)
                         Text("\(share.count)")
-                            .font(Theme.rounded(11, .heavy))
+                            .font(Theme.rounded(11, .medium))
                             .monospacedDigit()
-                            .foregroundStyle(Theme.muted)
+                            .foregroundStyle(Theme.text2)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(share.category.plural): \(share.count)")
@@ -754,6 +756,6 @@ struct StatsScreen: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.raised))
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }

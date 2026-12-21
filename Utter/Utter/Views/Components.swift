@@ -2,63 +2,61 @@
 //  Components.swift
 //  Utter
 //
-//  Small shared pieces: category chips, glyph badges, labels, the reveal transition.
+//  Small shared pieces: chips, kind badges, pills, labels, the reveal transition.
 //
 
 import SwiftUI
 
-/// Uppercase, tracked micro-label, optionally led by an icon.
+/// A small grey label over a section, optionally led by an icon.
 struct Eyebrow: View {
     let text: String
     var icon: String? = nil
-    var color: Color = Theme.muted
+    var color: Color = Theme.text2
 
-    init(_ text: String, icon: String? = nil, color: Color = Theme.muted) {
+    init(_ text: String, icon: String? = nil, color: Color = Theme.text2) {
         self.text = text
         self.icon = icon
         self.color = color
     }
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 10, weight: .heavy))
+                Image(systemName: icon).font(.system(size: 12))
             }
-            Text(text.uppercased())
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(1.4)
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
         }
         .foregroundStyle(color)
     }
 }
 
-/// A category's glyph on its own little pastel blob.
+/// A kind's orb, with a tick on it when done.
 struct CategoryBadge: View {
     let category: MemoCategory
     var size: CGFloat = 30
     var filled = true
-    /// Shows a tick instead of the category glyph.
     var done = false
 
     var body: some View {
-        ZStack {
-            BlobShape(phase: category.blobPhase, amplitude: 0.1)
-                .fill(filled ? category.tint : category.tint.opacity(0.16))
-            Glyph(done ? .check : category.glyphKind)
-                .fill(filled ? Theme.ink : category.tint)
-                .frame(width: size * 0.5, height: size * 0.5)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        KindOrb(kind: category, size: size, symbol: !done && size >= 28)
+            .opacity(filled ? 1 : 0.45)
+            .overlay {
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: size * 0.42, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
     }
 }
 
-/// Selectable pill with an icon. Selected fills with the category pastel (or paper).
+/// A selectable pill: white with a hairline, solid when selected.
 struct Chip: View {
     let title: String
     var count: Int? = nil
-    var glyph: GlyphKind? = nil
-    var tint: Color? = nil
+    /// Shows this kind's mini orb before the title.
+    var kind: MemoCategory? = nil
     let selected: Bool
     var namespace: Namespace.ID
     var action: () -> Void
@@ -66,36 +64,46 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                if let glyph {
-                    Glyph(glyph)
-                        .fill(selected ? Theme.ink : (tint ?? Theme.paper))
-                        .frame(width: 14, height: 14)
+                if let kind {
+                    KindOrb(kind: kind, size: 12)
                 }
                 Text(title)
-                    .font(Theme.rounded(15, .bold))
+                    .font(.system(size: 15, weight: .medium))
                 if let count, count > 0 {
                     Text("\(count)")
-                        .font(Theme.rounded(13, .semibold))
+                        .font(.system(size: 13))
                         .monospacedDigit()
-                        .opacity(0.55)
+                        .opacity(0.5)
                         .contentTransition(.numericText())
                 }
             }
-            .foregroundStyle(selected ? Theme.ink : Theme.paper)
+            .foregroundStyle(selected ? Theme.fg : Theme.text2)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background {
-                if selected {
-                    Capsule().fill(tint ?? Theme.paper)
-                        .matchedGeometryEffect(id: "chip", in: namespace)
-                } else {
-                    Capsule().fill(Theme.surface)
-                }
-            }
+            .glass(selected ? .selected : .plain, in: Capsule())
+            .animation(Theme.snappy, value: selected)
             .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A round glass icon button, like a card's corner control.
+struct CircleIconButton: View {
+    let systemName: String
+    var size: CGFloat = 40
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: size * 0.4))
+                .foregroundStyle(Theme.fg)
+                .frame(width: size, height: size)
+                .glass(in: Circle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.88))
     }
 }
 
@@ -112,48 +120,45 @@ struct ConfirmDeleteSheet: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            ZStack {
-                BlobShape(phase: 2.6, amplitude: 0.1)
-                    .fill(Theme.danger)
-                Image(systemName: Icon.delete)
-                    .font(.system(size: 22, weight: .heavy))
-                    .foregroundStyle(Theme.ink)
-            }
-            .frame(width: 60, height: 60)
-            .padding(.top, 28)
+            Image(systemName: Icon.delete)
+                .font(.system(size: 22))
+                .foregroundStyle(Theme.danger)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Theme.danger.opacity(0.1)))
+                .padding(.top, 28)
 
             Text(title)
-                .font(Theme.display(26))
-                .tracking(-0.6)
-                .foregroundStyle(Theme.paper)
+                .font(Theme.display(24))
+                .tracking(-0.4)
+                .foregroundStyle(Theme.fg)
 
             HStack(alignment: .top, spacing: 10) {
                 if let category {
-                    CategoryBadge(category: category, size: 22)
+                    KindOrb(kind: category, size: 20)
                 }
                 Text("\u{201C}\(text)\u{201D}")
-                    .font(Theme.rounded(15, .semibold))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.text2)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.ink))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.sunken))
 
             Text("you can't get it back.")
-                .font(Theme.rounded(13, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.text2)
 
             Spacer(minLength: 0)
 
             HStack(spacing: 12) {
                 Button { dismiss() } label: {
                     Text("keep it")
-                        .font(Theme.rounded(17, .heavy))
-                        .foregroundStyle(Theme.paper)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.fg)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 17)
-                        .background(Capsule().fill(Theme.surface))
+                        .padding(.vertical, 16)
+                        .glass(in: Capsule())
                 }
                 .buttonStyle(PressableStyle())
 
@@ -161,18 +166,17 @@ struct ConfirmDeleteSheet: View {
                     onConfirm()
                     dismiss()
                 } label: {
-                    PrimaryPill(title: confirmTitle, systemImage: Icon.delete, fill: Theme.danger)
+                    PrimaryPill(title: confirmTitle, fill: Theme.danger)
                 }
                 .buttonStyle(PressableStyle())
             }
             .padding(.bottom, 12)
         }
         .padding(.horizontal, 24)
-        .presentationDetents([.height(430)])
-        .presentationBackground(Theme.raised)
+        .presentationDetents([.height(420)])
+        .presentationBackground(Theme.bg)
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
         .sensoryFeedback(.warning, trigger: appeared)
         .onAppear { appeared = true }
     }
@@ -189,13 +193,13 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-/// Full-width paper pill: the primary action.
+/// Full-width bright glass capsule: the primary action.
 struct PrimaryPill: View {
     let title: String
     var systemImage: String? = nil
-    /// Black pill for use on a white screen.
+    /// Kept for older call sites.
     var inverted = false
-    /// Overrides the pill color (e.g. red for delete); text stays black.
+    /// Tints the glass (e.g. red for delete).
     var fill: Color? = nil
 
     var body: some View {
@@ -203,11 +207,12 @@ struct PrimaryPill: View {
             Text(title)
             if let systemImage { Image(systemName: systemImage) }
         }
-        .font(Theme.rounded(17, .heavy))
-        .foregroundStyle(inverted ? Theme.paper : Theme.ink)
+        .font(.system(size: 17, weight: .medium))
+        .font(.system(size: 17, weight: .semibold))
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 17)
-        .background(Capsule().fill(fill ?? (inverted ? Theme.ink : Theme.paper)))
+        .padding(.vertical, 16)
+        .glass(.primary, tint: fill, in: Capsule())
     }
 }
 
@@ -242,4 +247,12 @@ extension AnyTransition {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+/// Reads the live voice level for its content without re-rendering its parent.
+struct LiveLevel<Content: View>: View {
+    @ObservedObject var meter: VoiceLevel
+    @ViewBuilder let content: (_ level: CGFloat, _ pitch: CGFloat) -> Content
+
+    var body: some View { content(meter.value, meter.pitch) }
 }

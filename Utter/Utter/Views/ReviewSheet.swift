@@ -97,27 +97,40 @@ struct ReviewSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .font(Theme.display(30))
-                    .tracking(-0.8)
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    Aura(colors: category.gradient, blur: 14)
+                        .frame(width: 64, height: 64)
+                        .animation(.easeInOut(duration: 0.8), value: category)
+                    KindOrb(kind: category, size: 46, live: true)
+                        .id(category)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+                .frame(width: 70, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Theme.poster(30))
+                        .tracking(-1)
+                    sourceTag
+                }
                 Spacer()
-                sourceTag
             }
-            .padding(.top, 28)
+            .padding(.top, 26)
 
             if draft.heardNothing {
                 Text("couldn't make out the words. type your thought instead.")
-                    .font(Theme.rounded(14, .semibold))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.rounded(14, .medium))
+                    .foregroundStyle(Theme.text2)
                     .padding(.top, 8)
             }
 
             TextField(draft.heardNothing ? "your thought…" : "say something…", text: $text, axis: .vertical)
-                .font(Theme.rounded(24, .bold))
+                .font(.system(size: 22))
                 .lineLimit(2...8)
                 .focused($editing)
-                .padding(.top, 20)
+                .padding(18)
+                .card(radius: 22)
+                .padding(.top, 18)
                 .onChange(of: text) { _, newText in
                     if !duePicked, let parsed = ReminderDue.parsed(VoiceMemo(text: newText, category: .reminder, date: Self.saidDate(draft))) {
                         due = parsed.date
@@ -132,8 +145,8 @@ struct ReviewSheet: View {
                 Eyebrow("file under")
                 if !userPicked {
                     Text("✦ guessed")
-                        .font(Theme.rounded(11, .bold))
-                        .foregroundStyle(category.tint)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.text3)
                         .transition(.opacity)
                 }
             }
@@ -142,7 +155,7 @@ struct ReviewSheet: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(MemoCategory.allCases) { cat in
-                        Chip(title: cat.label, glyph: cat.glyphKind, tint: cat.tint, selected: category == cat, namespace: chipSpace) {
+                        Chip(title: cat.label, kind: cat, selected: category == cat, namespace: chipSpace) {
                             withAnimation(Theme.snappy) {
                                 category = cat
                                 userPicked = true
@@ -174,11 +187,11 @@ struct ReviewSheet: View {
                     }
                 } label: {
                     Text(tossTitle)
-                        .font(Theme.rounded(17, .bold))
-                        .foregroundStyle(Theme.muted)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.danger)
                         .padding(.horizontal, 22)
-                        .padding(.vertical, 17)
-                        .background(Capsule().fill(Theme.surface))
+                        .padding(.vertical, 16)
+                        .glass(in: Capsule())
                 }
                 .buttonStyle(PressableStyle())
 
@@ -195,11 +208,11 @@ struct ReviewSheet: View {
             }
             .padding(.bottom, 12)
         }
-        .foregroundStyle(Theme.paper)
+        .foregroundStyle(Theme.fg)
         .padding(.horizontal, 24)
-        .presentationDetents([.fraction(0.7), .large])
+        .presentationDetents([.large])
         .animation(Theme.snappy, value: category)
-        .presentationBackground(Theme.raised)
+        .presentationBackground(Theme.bg)
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isLiveWithText)
@@ -215,29 +228,27 @@ struct ReviewSheet: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { dismiss() }
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear { if draft.heardNothing { editing = true } }
     }
 
     /// When a reminder is for: a date, an optional time, or nothing yet.
     @ViewBuilder
     private var whenRow: some View {
-        let tint = MemoCategory.reminder.tint
         VStack(alignment: .leading, spacing: 10) {
             Eyebrow("when")
             if let current = due {
                 HStack {
                     Text(ReminderDue.label(for: VoiceMemo(text: "", category: .reminder, due: current, dueHasTime: dueHasTime)))
-                        .font(Theme.rounded(16, .heavy))
-                        .foregroundStyle(tint)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Theme.fg)
                         .contentTransition(.numericText())
                     Spacer()
                     Button {
                         withAnimation(Theme.snappy) { due = nil; duePicked = true }
                     } label: {
                         Text("no date")
-                            .font(Theme.rounded(13, .bold))
-                            .foregroundStyle(Theme.muted)
+                            .font(Theme.rounded(13, .medium))
+                            .foregroundStyle(Theme.text2)
                     }
                     .buttonStyle(.plain)
                 }
@@ -256,11 +267,11 @@ struct ReviewSheet: View {
                     }
                 } label: {
                     Label("pick a date & time", systemImage: "calendar.badge.plus")
-                        .font(Theme.rounded(15, .heavy))
-                        .foregroundStyle(Theme.ink)
+                        .font(Theme.rounded(15, .medium))
+                        .foregroundStyle(Theme.fg)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .background(Capsule().fill(tint))
+                        .glass(.primary, in: Capsule())
                 }
                 .buttonStyle(PressableStyle())
             }
@@ -290,12 +301,12 @@ struct ReviewSheet: View {
         switch draft.source {
         case .clip(let clip):
             Label(clip.date.formatted(date: .omitted, time: .shortened), systemImage: Icon.watch)
-                .font(Theme.rounded(13, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.rounded(13, .medium))
+                .foregroundStyle(Theme.text2)
         case .edit(let memo):
             Text(memo.date.formatted(.relative(presentation: .named)))
-                .font(Theme.rounded(13, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.rounded(13, .medium))
+                .foregroundStyle(Theme.text2)
         case .live:
             EmptyView()
         }

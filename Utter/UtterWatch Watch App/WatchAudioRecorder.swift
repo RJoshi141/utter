@@ -18,6 +18,8 @@ final class WatchAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDeleg
     @Published private(set) var lastDuration: TimeInterval = 0
     /// Rolling loudness buffer, 0 (silent) ... 1 (loud).
     @Published private(set) var levels: [CGFloat] = Array(repeating: 0, count: levelCount)
+    /// Every loudness sample of the last recording, for drawing its voiceprint.
+    private(set) var history: [CGFloat] = []
     @Published private(set) var isPlaying = false
     @Published private(set) var playbackProgress: Double = 0
 
@@ -31,6 +33,19 @@ final class WatchAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDeleg
     static var draftsFolder: URL {
         URL.documentsDirectory.appendingPathComponent("drafts", isDirectory: true)
     }
+
+    #if DEBUG
+    /// Simulator screenshots: a made-up recording to review.
+    func loadPreview() {
+        history = (0..<120).map { i -> CGFloat in
+            let x = Double(i)
+            let wave: Double = sin(x * 0.35) * sin(x * 0.07)
+            return CGFloat(max(0.05, 0.5 + 0.35 * wave))
+        }
+        lastDuration = 6
+        playbackProgress = 0.4
+    }
+    #endif
 
     // MARK: Recording
 
@@ -57,6 +72,7 @@ final class WatchAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDeleg
         recorder.record()
 
         audioRecorder = recorder
+        history = []
         lastRecordingURL = url
         isRecording = true
         startMetering()
@@ -92,6 +108,7 @@ final class WatchAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDeleg
                 let level = CGFloat(min(max((power + 50) / 40, 0), 1))
                 self.levels.removeFirst()
                 self.levels.append(level)
+                self.history.append(level)
             }
         }
     }

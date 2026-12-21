@@ -15,7 +15,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Theme.ink.ignoresSafeArea()
+            Theme.bg.ignoresSafeArea()
 
             if hasOnboarded {
                 RootTabs()
@@ -29,8 +29,8 @@ struct ContentView: View {
             }
         }
         .environmentObject(store)
-        .preferredColorScheme(.dark)
-        .tint(Theme.paper)
+        .preferredColorScheme(.light)
+        .tint(Theme.fg)
         .onReceive(connectivity.receivedFiles) { store.ingest($0) }
         .onReceive(connectivity.watchActions) { action in
             withAnimation(Theme.snappy) { store.apply(action) }

@@ -17,16 +17,44 @@ final class SpeechManager: NSObject, ObservableObject {
 
     @Published var transcript = ""
     @Published private(set) var isRecording = false
-    /// Rolling loudness buffer, 0 (silent) ... 1 (loud).
-    @Published private(set) var levels: [CGFloat] = Array(repeating: 0, count: levelCount)
+    /// Rolling loudness buffer, 0 (silent) ... 1 (loud). Not published: the mic
+    /// ticks ~45 times a second, and republishing the manager that often re-renders
+    /// every screen that holds it. Views that move with the voice watch `meter`.
+    private(set) var levels: [CGFloat] = Array(repeating: 0, count: levelCount)
+    /// The smoothed voice level, for the orb, aura, rings and waves only.
+    let meter = VoiceLevel()
 
-    private let recognizer = SFSpeechRecognizer()
+    private let recognizer = SpeechManager.makeRecognizer()
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var session = 0
     private var finishHandler: ((String) -> Void)?
     private var finishTimeout: DispatchWorkItem?
+
+    /// The speech recognizer for the person's language.
+    ///
+    /// In the Simulator, the US English on-device model is packaged in a form
+    /// the Simulator can't load ("Failed to initialize recognizer"), and a
+    /// recognizer that finds a local model never falls back to Apple's online
+    /// recognition. Canadian English has no local model there, so it always goes
+    /// online, and it spells the American way. Devices are unaffected.
+    nonisolated static func makeRecognizer() -> SFSpeechRecognizer? {
+        #if targetEnvironment(simulator)
+        SFSpeechRecognizer(locale: Locale(identifier: "en-CA"))
+        #else
+        SFSpeechRecognizer()
+        #endif
+    }
+
+    /// Simulator recognizers report themselves unavailable while working fine online.
+    nonisolated private static var trustsAvailability: Bool {
+        #if targetEnvironment(simulator)
+        false
+        #else
+        true
+        #endif
+    }
 
     // MARK: Permissions
 
@@ -89,7 +117,8 @@ final class SpeechManager: NSObject, ObservableObject {
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 request.append(buffer)
                 let level = SpeechManager.level(of: buffer)
-                Task { @MainActor in self?.push(level: level, session: current) }
+                let hz = level > 0.15 ? SpeechManager.pitch(of: buffer) : nil
+                Task { @MainActor in self?.push(level: level, hz: hz, session: current) }
             }
 
             audioEngine.prepare()
@@ -140,10 +169,11 @@ final class SpeechManager: NSObject, ObservableObject {
         if isFinal || failed { completeFinish() }
     }
 
-    private func push(level: CGFloat, session: Int) {
+    private func push(level: CGFloat, hz: Float?, session: Int) {
         guard session == self.session, isRecording else { return }
         levels.removeFirst()
         levels.append(level)
+        meter.push(level, hz: hz)
     }
 
     private func completeFinish() {
@@ -167,7 +197,38 @@ final class SpeechManager: NSObject, ObservableObject {
         audioEngine.inputNode.removeTap(onBus: 0)
         isRecording = false
         levels = Array(repeating: 0, count: Self.levelCount)
+        meter.reset()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// The voice's fundamental pitch in Hz, or nil if the buffer isn't voiced.
+    /// Normalised autocorrelation on a 4× downsampled copy (~12 kHz), looking
+    /// for a period between 70 and 400 Hz. Cheap enough for the audio thread.
+    nonisolated private static func pitch(of buffer: AVAudioPCMBuffer) -> Float? {
+        guard let data = buffer.floatChannelData?[0] else { return nil }
+        let n = Int(buffer.frameLength), step = 4, m = n / step
+        guard m >= 128 else { return nil }
+        var x = [Float](repeating: 0, count: m)
+        for i in 0..<m {
+            var s: Float = 0
+            for j in 0..<step { s += data[i * step + j] }
+            x[i] = s / Float(step)
+        }
+        let fs = Float(buffer.format.sampleRate) / Float(step)
+        let minLag = max(2, Int(fs / 400)), maxLag = min(m * 2 / 3, Int(fs / 70))
+        guard maxLag > minLag else { return nil }
+        var best: Float = 0, bestLag = 0
+        for lag in minLag...maxLag {
+            var xy: Float = 0, xx: Float = 0, yy: Float = 0
+            for i in 0..<(m - lag) {
+                let a = x[i], b = x[i + lag]
+                xy += a * b; xx += a * a; yy += b * b
+            }
+            guard xx > 0, yy > 0 else { continue }
+            let r = xy / (xx * yy).squareRoot()
+            if r > best { best = r; bestLag = lag }
+        }
+        return best > 0.55 && bestLag > 0 ? fs / Float(bestLag) : nil
     }
 
     /// Maps a buffer's RMS loudness from -50 dB ... -10 dB onto 0 ... 1.
@@ -231,7 +292,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     nonisolated private static func legacyTranscribe(_ url: URL) async -> String? {
         guard await ensureSpeechAuthorized() else { return nil }
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+        guard let recognizer = makeRecognizer(), recognizer.isAvailable || !trustsAvailability else {
             print("[utter] recognizer unavailable")
             return nil
         }
@@ -268,4 +329,28 @@ nonisolated private final class Once: @unchecked Sendable {
         fired = true
         body()
     }
+}
+
+/// The voice level on its own: smoothed (quick to rise, slower to fall, like a
+/// VU meter) so motion flows instead of stepping, and published separately so
+/// only the small views that move with the voice redraw.
+@MainActor
+final class VoiceLevel: ObservableObject {
+    /// Loudness envelope: up in ~50 ms when you start a word, settling over
+    /// ~0.3 s after it, like the reference orb.
+    @Published private(set) var value: CGFloat = 0
+    /// Voice pitch, 0 (≈80 Hz) ... 1 (≈350 Hz). Held through gaps.
+    @Published private(set) var pitch: CGFloat = 0.5
+
+    func push(_ raw: CGFloat, hz: Float? = nil) {
+        let k: CGFloat = raw > value ? 0.38 : 0.08
+        let next = value + (raw - value) * k
+        if abs(next - value) > 0.003 { value = next }
+        if let hz, hz > 0 {
+            let target = CGFloat(min(1, max(0, log2(hz / 80) / log2(350.0 / 80))))
+            pitch += (target - pitch) * 0.25
+        }
+    }
+
+    func reset() { value = 0; pitch = 0.5 }
 }
