@@ -2,7 +2,7 @@
 //  CaptureOverlay.swift
 //  Utter
 //
-//  The signature moment: the screen inverts to paper while you talk.
+//  The signature moment: the orb swells with your voice over a soft gradient field.
 //
 
 import SwiftUI
@@ -13,91 +13,114 @@ struct CaptureOverlay: View {
 
     var body: some View {
         ZStack {
-            Theme.paper.ignoresSafeArea()
+            NightBackdrop(glow: 0)
+            GradientWash(colors: washColors, speed: 1.6)
+                .opacity(0.55)
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 1.2), value: guess)
 
             VStack(spacing: 0) {
                 HStack {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(Theme.ink)
-                            .frame(width: 8, height: 8)
-                            .opacity(speech.isRecording ? 1 : 0.25)
+                            .fill(Theme.danger)
+                            .frame(width: 7, height: 7)
+                            .opacity(speech.isRecording ? 1 : 0)
                         Text(speech.isRecording ? "listening" : "got it.")
-                            .font(Theme.rounded(15, .heavy))
                             .contentTransition(.opacity)
                     }
                     Spacer()
                     TimelineView(.periodic(from: startedAt, by: 1)) { context in
                         Text(Self.clock(context.date.timeIntervalSince(startedAt)))
-                            .font(Theme.rounded(15, .bold))
                             .monospacedDigit()
                     }
                 }
-                .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 28)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.horizontal, 20)
                 .padding(.top, 12)
 
                 Spacer(minLength: 24)
 
-                Text(speech.transcript.isEmpty ? "say it." : speech.transcript)
-                    .font(Theme.display(speech.transcript.isEmpty ? 44 : 30))
-                    .tracking(-0.6)
-                    .foregroundStyle(Theme.ink.opacity(speech.transcript.isEmpty ? 0.18 : 1))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(6)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 28)
-                    .animation(Theme.snappy, value: speech.transcript)
+                // What you've said so far, as a speech bubble.
+                Group {
+                    if speech.transcript.isEmpty {
+                        Text("say it.")
+                            .font(Theme.display(40))
+                            .tracking(-0.8)
+                            .foregroundStyle(Theme.fg.opacity(0.25))
+                    } else {
+                        Text(speech.transcript)
+                            .font(.system(size: 22))
+                            .foregroundStyle(Theme.fg)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(7)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .glassEffect(.regular.tint(washColors[min(2, washColors.count - 1)].opacity(0.18)),
+                                         in: UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 6, bottomTrailingRadius: 24, topTrailingRadius: 24, style: .continuous))
+                            .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 28)
+                .animation(Theme.snappy, value: speech.transcript)
 
                 Spacer(minLength: 24)
 
-                ThinkingBlob(
-                    level: speech.levels.recentLevel,
-                    guess: guess,
-                    colorAmount: colorAmount
-                )
-                .frame(width: 210, height: 210)
+                // Your voice, seen: the orb and its aura swell as you talk.
+                // Only this redraws with the mic.
+                LiveLevel(meter: speech.meter) { level, pitch in
+                    ZStack {
+                        Aura(colors: washColors, level: level, blur: 36)
+                            .frame(width: 260, height: 260)
+                        OrbButton(mode: speech.isRecording ? .recording : .saved, level: level, pitch: pitch, guess: guess, core: 0.28)
+                            .frame(width: 190, height: 190)
+                    }
+                }
+                .frame(width: 340, height: 280)
 
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     HStack(spacing: 7) {
                         if let guess {
-                            Glyph(guess.glyphKind)
-                                .fill(Theme.ink)
-                                .frame(width: 15, height: 15)
+                            KindOrb(kind: guess, size: 14)
                                 .transition(.scale.combined(with: .opacity))
                         }
                         Text(guessLine)
                             .contentTransition(.opacity)
                     }
-                    .font(Theme.rounded(16, .heavy))
-                    .foregroundStyle(Theme.ink)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.fg)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Capsule().fill(guess?.tint ?? Theme.ink.opacity(0.06)))
+                    .padding(.vertical, 8)
+                    .glassEffect(guess.map { .regular.tint($0.gradient[2].opacity(0.3)) } ?? .regular, in: .capsule)
                     .animation(Theme.snappy, value: guess)
 
                     Text(speech.isRecording ? "let go to save" : " ")
-                        .font(Theme.rounded(13, .semibold))
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.text2)
                 }
-                .padding(.top, 24)
+                .padding(.top, 28)
                 .padding(.bottom, 30)
             }
         }
-        .preferredColorScheme(.light)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(speech.transcript.isEmpty ? "Listening" : speech.transcript)
+    }
+
+    /// The backdrop leans toward the guessed kind.
+    private var washColors: [Color] {
+        guard let guess else { return Theme.brand }
+        return guess.gradient + [Theme.brand[0]]
     }
 
     /// The live category guess from what's been said so far.
     private var guess: MemoCategory? {
         let text = speech.transcript.trimmed
         return text.isEmpty ? nil : Categorizer.category(for: text)
-    }
-
-    /// Color seeps in with the voice, and stays once there are words.
-    private var colorAmount: Double {
-        speech.transcript.isEmpty ? min(1, Double(speech.levels.recentLevel) * 1.6) : 1
     }
 
     private var guessLine: String {

@@ -13,8 +13,6 @@ import Combine
 struct UtterWatch_Watch_AppApp: App {
     @StateObject private var connectivityManager = WatchConnectivityManager()
 
-    init() { UtterFonts.register() }
-
     var body: some Scene {
         WindowGroup {
             ContentView()

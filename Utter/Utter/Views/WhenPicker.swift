@@ -2,8 +2,8 @@
 //  WhenPicker.swift
 //  Utter
 //
-//  Picking when a reminder is for, in utter's own style: a strip of
-//  calendar-page days, then time-of-day chips. Used by the review sheet and
+//  Picking when a reminder is for: a strip of day cards, then
+//  time-of-day pills. Used by the review sheet and
 //  the add-to-calendar sheet.
 //
 
@@ -18,7 +18,7 @@ struct WhenPicker: View {
     @State private var scrolledDay: Date?
     @Namespace private var space
 
-    private let tint = MemoCategory.reminder.tint
+    private let tint = Theme.brand[1]
     private let cal = Calendar.current
 
     /// Today and the next two weeks.
@@ -35,11 +35,11 @@ struct WhenPicker: View {
     }
 
     private let presets = [
-        Preset(label: "9 am", icon: "sunrise.fill", hour: 9),
-        Preset(label: "noon", icon: "sun.max.fill", hour: 12),
-        Preset(label: "3 pm", icon: "sun.haze.fill", hour: 15),
-        Preset(label: "6 pm", icon: "sunset.fill", hour: 18),
-        Preset(label: "8 pm", icon: "moon.fill", hour: 20),
+        Preset(label: "9 am", icon: "sunrise", hour: 9),
+        Preset(label: "noon", icon: "sun.max", hour: 12),
+        Preset(label: "3 pm", icon: "sun.haze", hour: 15),
+        Preset(label: "6 pm", icon: "sunset", hour: 18),
+        Preset(label: "8 pm", icon: "moon", hour: 20),
     ]
 
     var body: some View {
@@ -50,7 +50,7 @@ struct WhenPicker: View {
                     .datePickerStyle(.graphical)
                     .tint(tint)
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
+                    .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             timeChips
@@ -61,7 +61,7 @@ struct WhenPicker: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 130)
                     .clipped()
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
+                    .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -85,13 +85,13 @@ struct WhenPicker: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: showCalendar ? "chevron.up" : "calendar")
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.system(size: 18, weight: .medium))
                             Text(showCalendar ? "less" : "more")
-                                .font(Theme.rounded(11, .heavy))
+                                .font(Theme.rounded(11, .medium))
                         }
-                        .foregroundStyle(Theme.paper)
-                        .frame(width: 58, height: 70)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+                        .foregroundStyle(Theme.fg)
+                        .frame(width: 58, height: 72)
+                        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(PressableStyle(scale: 0.92))
                     .accessibilityLabel(showCalendar ? "Hide calendar" : "Pick another day")
@@ -112,22 +112,20 @@ struct WhenPicker: View {
         return Button {
             dayBinding.wrappedValue = day
         } label: {
-            VStack(spacing: 0) {
+            VStack(spacing: 4) {
                 Text(label)
-                    .font(Theme.rounded(11, .black))
-                    .foregroundStyle(selected ? Theme.ink : Theme.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                    .background(selected ? tint : Theme.paper.opacity(0.06))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(selected ? Theme.fg.opacity(0.8) : Theme.text2)
                 Text(day.formatted(.dateTime.day()))
-                    .font(Theme.rounded(24, .black))
-                    .foregroundStyle(selected ? Theme.ink : Theme.paper)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(selected ? Theme.sheet : Theme.surface)
+                    .font(.system(size: 22, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.fg)
+                KindOrb(kind: .reminder, size: 6)
+                    .opacity(selected ? 1 : 0)
             }
-            .frame(width: 52, height: 70)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .scaleEffect(selected ? 1.06 : 1)
+            .frame(width: 52, height: 72)
+            .glass(selected ? .selected : .plain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .animation(Theme.snappy, value: selected)
         }
         .buttonStyle(PressableStyle(scale: 0.92))
         .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
@@ -153,7 +151,7 @@ struct WhenPicker: View {
         let onPreset = minute == 0 && presets.contains { $0.hour == hour }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("all day", icon: "sun.horizon.fill", selected: !hasTime) {
+                chip("all day", icon: "sun.horizon", selected: !hasTime) {
                     hasTime = false
                     showClock = false
                 }
@@ -165,7 +163,7 @@ struct WhenPicker: View {
                     }
                 }
                 chip(hasTime && !onPreset ? date.formatted(date: .omitted, time: .shortened).lowercased() : "other",
-                     icon: "clock.fill",
+                     icon: "clock",
                      selected: hasTime && (!onPreset || showClock)) {
                     hasTime = true
                     showClock.toggle()
@@ -180,20 +178,15 @@ struct WhenPicker: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 12, weight: .medium))
                 Text(title)
-                    .font(Theme.rounded(14, .heavy))
+                    .font(Theme.rounded(14, .medium))
             }
-            .foregroundStyle(selected ? Theme.ink : Theme.paper)
+            .foregroundStyle(selected ? Theme.fg : Theme.text2)
             .padding(.horizontal, 13)
             .padding(.vertical, 10)
-            .background {
-                if selected {
-                    Capsule().fill(tint).matchedGeometryEffect(id: "time", in: space)
-                } else {
-                    Capsule().fill(Theme.surface)
-                }
-            }
+            .glass(selected ? .selected : .plain, in: Capsule())
+            .animation(Theme.snappy, value: selected)
         }
         .buttonStyle(PressableStyle(scale: 0.92))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -212,11 +205,12 @@ struct AlertChips: View {
                 let selected = selection == option.minutes
                 Button { selection = option.minutes } label: {
                     Text(option.label)
-                        .font(Theme.rounded(14, .heavy))
-                        .foregroundStyle(selected ? Theme.ink : Theme.paper)
+                        .font(Theme.rounded(14, .medium))
+                        .foregroundStyle(selected ? Theme.fg : Theme.text2)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(selected ? MemoCategory.reminder.tint : Theme.surface))
+                        .glass(selected ? .selected : .plain, in: Capsule())
+                        .animation(Theme.snappy, value: selected)
                 }
                 .buttonStyle(PressableStyle(scale: 0.92))
                 .accessibilityAddTraits(selected ? .isSelected : [])

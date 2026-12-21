@@ -41,33 +41,30 @@ struct AddToCalendarSheet: View {
         }
     }
 
-    private let tint = MemoCategory.reminder.tint
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("add to calendar.")
-                            .font(Theme.display(28))
-                            .tracking(-0.8)
+                            .font(Theme.poster(30))
+                            .tracking(-1)
                         Text(summary)
-                            .font(Theme.rounded(15, .bold))
-                            .foregroundStyle(tint)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.text2)
                             .contentTransition(.numericText())
                     }
                     Spacer()
                     CalendarTile(date: date, size: 64)
-                        .rotationEffect(.degrees(4))
                         .animation(Theme.bouncy, value: date)
                 }
                 .padding(.top, 30)
 
                 TextField("what's it for?", text: $title, axis: .vertical)
-                    .font(Theme.rounded(20, .bold))
+                    .font(Theme.rounded(20, .medium))
                     .lineLimit(1...3)
                     .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.surface))
+                    .card(radius: 20)
                     .padding(.top, 22)
 
                 Eyebrow("when").padding(.top, 24)
@@ -83,7 +80,7 @@ struct AddToCalendarSheet: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     } label: {
                         Text("utter can't add to Calendar yet. tap to allow it in Settings.")
-                            .font(Theme.rounded(14, .semibold))
+                            .font(Theme.rounded(14, .medium))
                             .foregroundStyle(Theme.danger)
                             .multilineTextAlignment(.leading)
                     }
@@ -91,7 +88,7 @@ struct AddToCalendarSheet: View {
                     .padding(.top, 18)
                 } else if state == .failed {
                     Text("couldn't add it. try again?")
-                        .font(Theme.rounded(14, .semibold))
+                        .font(Theme.rounded(14, .medium))
                         .foregroundStyle(Theme.danger)
                         .padding(.top, 18)
                 }
@@ -99,19 +96,18 @@ struct AddToCalendarSheet: View {
                 HStack(spacing: 12) {
                     Button { dismiss() } label: {
                         Text("cancel")
-                            .font(Theme.rounded(17, .bold))
-                            .foregroundStyle(Theme.muted)
+                            .font(Theme.rounded(17, .medium))
+                            .foregroundStyle(Theme.text2)
                             .padding(.horizontal, 22)
-                            .padding(.vertical, 17)
-                            .background(Capsule().fill(Theme.surface))
+                            .padding(.vertical, 16)
+                            .glass(in: Capsule())
                     }
                     .buttonStyle(PressableStyle())
 
                     Button { Task { await add() } } label: {
                         PrimaryPill(
                             title: state == .added ? "added" : "add to calendar",
-                            systemImage: state == .added ? "checkmark" : "calendar.badge.plus",
-                            fill: tint
+                            systemImage: state == .added ? "checkmark" : "calendar.badge.plus"
                         )
                     }
                     .buttonStyle(PressableStyle())
@@ -123,12 +119,11 @@ struct AddToCalendarSheet: View {
             .padding(.horizontal, 24)
         }
         .scrollIndicators(.hidden)
-        .foregroundStyle(Theme.paper)
+        .foregroundStyle(Theme.fg)
         .presentationDetents([.large])
-        .presentationBackground(Theme.raised)
+        .presentationBackground(Theme.bg)
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
         .sensoryFeedback(.success, trigger: state == .added)
     }
 

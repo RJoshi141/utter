@@ -16,9 +16,9 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("settings.")
-                    .font(Theme.display(36))
-                    .tracking(-1)
-                    .foregroundStyle(Theme.paper)
+                    .font(Theme.poster(40))
+                    .tracking(-1.5)
+                    .foregroundStyle(Theme.fg)
                     .padding(.top, 8)
 
                 group("apple watch") {
@@ -31,16 +31,16 @@ struct SettingsView: View {
                     Toggle(isOn: $reviewWatchClips) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("review watch notes first")
-                                .font(Theme.rounded(16, .bold))
+                                .font(Theme.body)
                             Text(reviewWatchClips
                                  ? "watch notes wait for you in the inbox."
                                  : "watch notes are filed automatically.")
                                 .font(Theme.rounded(13, .medium))
-                                .foregroundStyle(Theme.muted)
+                                .foregroundStyle(Theme.text2)
                                 .contentTransition(.opacity)
                         }
                     }
-                    .tint(Theme.paper)
+                    .tint(Theme.brand[1])
                     .padding(.vertical, 12)
                 }
 
@@ -68,11 +68,16 @@ struct SettingsView: View {
                     }
                 }
 
-                VStack(spacing: 10) {
-                    Wordmark(size: 28, breathing: false)
+                VStack(spacing: 14) {
+                    ZStack {
+                        Aura(blur: 24).frame(width: 110, height: 110)
+                        Orb().frame(width: 60, height: 60)
+                    }
+                    .frame(width: 150, height: 120)
+                    Wordmark(size: 28)
                     Text("say it. we'll sort it. · v\(version)")
-                        .font(Theme.rounded(12, .semibold))
-                        .foregroundStyle(Theme.muted)
+                        .font(Theme.rounded(12, .medium))
+                        .foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
@@ -81,8 +86,9 @@ struct SettingsView: View {
             .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
-        .foregroundStyle(Theme.paper)
-        .background(Theme.ink.ignoresSafeArea())
+        .contentMargins(.bottom, 90, for: .scrollContent)
+        .foregroundStyle(Theme.fg)
+        .background(NightBackdrop())
         .buttonStyle(.plain)
     }
 
@@ -102,10 +108,7 @@ struct SettingsView: View {
             Eyebrow(title).padding(.leading, 6)
             VStack(spacing: 0) { content() }
                 .padding(.horizontal, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(Theme.raised)
-                )
+                .card()
         }
     }
 
@@ -115,16 +118,19 @@ struct SettingsView: View {
 
     private func statusRow(_ title: String, on: Bool) -> some View {
         HStack {
-            Text(title).font(Theme.rounded(16, .bold))
+            Text(title).font(Theme.body)
             Spacer()
             HStack(spacing: 6) {
-                Circle()
-                    .fill(on ? Theme.paper : Theme.surface)
-                    .overlay(Circle().strokeBorder(Theme.muted.opacity(on ? 0 : 1)))
-                    .frame(width: 8, height: 8)
+                Group {
+                    if on {
+                        KindOrb(kind: .todo, size: 10)
+                    } else {
+                        Circle().strokeBorder(Theme.text3, lineWidth: 1).frame(width: 10, height: 10)
+                    }
+                }
                 Text(on ? "yes" : "no")
-                    .font(Theme.rounded(14, .semibold))
-                    .foregroundStyle(on ? Theme.paper : Theme.muted)
+                    .font(Theme.rounded(14, .medium))
+                    .foregroundStyle(on ? Theme.fg : Theme.text2)
             }
         }
         .padding(.vertical, 14)
@@ -133,11 +139,13 @@ struct SettingsView: View {
 
     private func row(_ title: String, systemImage: String) -> some View {
         HStack {
-            Text(title).font(Theme.rounded(16, .bold))
+            Text(title).font(Theme.body)
             Spacer()
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.fg)
+                .frame(width: 32, height: 32)
+                .glass(in: Circle())
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())

@@ -13,7 +13,17 @@ import Combine
 struct UtterApp: App {
     @StateObject private var connectivityManager = PhoneConnectivityManager()
 
-    init() { UtterFonts.register() }
+    init() {
+        #if DEBUG
+        // `-onboard YES|NO` seeds the stored flag once. (Passing `-hasOnboarded`
+        // itself would pin it for the whole run, so "replay the intro" and
+        // "start talking" couldn't change it.)
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-onboard"), i + 1 < args.count {
+            UserDefaults.standard.set(args[i + 1].uppercased() == "YES", forKey: "hasOnboarded")
+        }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {

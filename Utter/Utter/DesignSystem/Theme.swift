@@ -2,8 +2,10 @@
 //  Theme.swift
 //  Utter
 //
-//  The utter. design system: ink, paper, a few greys, and quiet category tints.
-//  Mirrored in the Watch target (UtterWatch Watch App/Theme.swift) — keep in sync.
+//  The utter. design system: warm paper, frosted glass, ink text, and colour
+//  that lives in the gradient orbs and the kind-coloured cards. The iPhone is
+//  light; the Watch is true black.
+//  Identical in both targets (UtterWatch Watch App/Theme.swift) — keep in sync.
 //
 
 import SwiftUI
@@ -23,69 +25,126 @@ extension Color {
 }
 
 enum Theme {
-    // Palette
-    static let ink = Color.black
-    static let paper = Color.white
-    static let raised = Color(hex: "0E0E0E")
-    static let surface = Color(hex: "1A1A1A")
-    static let muted = Color(hex: "8A8A8A")
-    /// Destructive actions only (delete, toss): lobster pink.
+    // MARK: Surfaces and text, by role
+    #if os(watchOS)
+    /// The Watch is true black.
+    static let bg = Color.black
+    /// Raised cards and rows.
+    static let card = Color(hex: "1C1C1E")
+    /// Wells, unselected pills, fields.
+    static let sunken = Color(hex: "2C2C2E")
+    /// Primary text and the "solid" fill of primary buttons.
+    static let fg = Color.white
+    static let text2 = Color(hex: "9A9A9E")
+    static let text3 = Color(hex: "5E5E62")
+    static let hairline = Color.white.opacity(0.1)
+    static let shadow = Color.clear
+    #else
+    /// Light: warm paper, ink text, frosted white glass.
+    /// Solid stand-in for the backdrop (sheets, fades, text on colour).
+    static let bg = Color(hex: "F6F4F1")
+    static let card = Color.white.opacity(0.75)
+    static let sunken = Color.black.opacity(0.05)
+    static let fg = Color(hex: "16161A")
+    static let text2 = Color(hex: "16161A").opacity(0.58)
+    static let text3 = Color(hex: "16161A").opacity(0.36)
+    static let hairline = Color.black.opacity(0.08)
+    static let shadow = Color.black.opacity(0.06)
+    #endif
+
+    /// The iPhone app is light; the Watch is black.
+    #if os(watchOS)
+    static let isLight = false
+    #else
+    static let isLight = true
+    #endif
+
+    /// Destructive actions only (delete, toss).
     static let danger = Color(hex: "DA544F")
-    static let hairline = Color.white.opacity(0.08)
 
-    // Type
+    /// The brand orb: steel sky, ember orange, warm peach and deep navy —
+    /// light falling on a sphere at golden hour.
+    static let brand: [Color] = [
+        Color(hex: "9CC6EA"), Color(hex: "F08236"), Color(hex: "F6C9A4"), Color(hex: "1E2A3B"),
+    ]
+
+    /// The orb: every kind of thought in one body of colour (todo green,
+    /// reminder apricot, idea lilac, note blue), with white moving through it.
+    /// Each kind's deep tone, lifted a little, so the colour stays rich next to the white.
+    /// Idea's violet is kept pure (no lift) so it holds its own beside the white.
+    static var orb: [Color] {
+        MemoCategory.allCases.map { $0 == .idea ? $0.gradient[2] : $0.gradient[2].mix(with: $0.gradient[1], by: 0.25) }
+    }
+
+    /// The night scene behind onboarding: near-black into dusk navy.
+    static let night: [Color] = [Color(hex: "0B0D11"), Color(hex: "151B25"), Color(hex: "2A3444")]
+
+    // MARK: Type (SF Pro; scales with Dynamic Type)
     static func display(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .black, design: .rounded)
+        .system(size: size, weight: .medium)
     }
 
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight)
     }
 
-    // Motion
+    /// Big, bold, stacked: for posters and first impressions.
+    static func poster(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .bold)
+    }
+
+    static let title = Font.system(.title, weight: .medium)
+    static let headline = Font.system(.body, weight: .medium)
+    static let body = Font.system(.body)
+    static let caption = Font.system(.footnote)
+
+    // MARK: Shape
+    static let radius: CGFloat = 24
+
+    // MARK: Motion
     static let snappy = Animation.snappy(duration: 0.32)
-    static let bouncy = Animation.bouncy(duration: 0.5, extraBounce: 0.12)
+    static let bouncy = Animation.bouncy(duration: 0.5, extraBounce: 0.08)
+    static let smooth = Animation.smooth(duration: 0.45)
 }
 
-/// App-wide iconography. SF Symbols, always set heavy and rounded to sit with the blob.
+/// App-wide iconography: plain SF Symbols, regular weight.
 enum Icon {
-    static let thought = "bubble.left.fill"
-    static let thoughts = "bubble.left.and.bubble.right.fill"
-    static let streak = "flame.fill"
-    static let peak = "clock.fill"
-    static let done = "checkmark.seal.fill"
+    static let thought = "bubble.left"
+    static let thoughts = "bubble.left.and.bubble.right"
+    static let streak = "flame"
+    static let peak = "clock"
+    static let done = "checkmark.circle"
     static let watch = "applewatch"
-    static let delete = "trash.fill"
+    static let delete = "trash"
 }
 
 extension MemoCategory {
-    /// Pastel pops on ink. Validated: normal-vision ΔE ≥ 15 on #0E0E0E; colorblind
-    /// separation is weak, so a category always shows its glyph and name too.
+    /// The kind's mid-tone, for charts and small marks. Text never wears it.
     var tint: Color {
         switch self {
-        case .todo:     Color(hex: "5FAB50") // sage green
-        case .reminder: Color(hex: "EBB644") // sunflower gold
-        case .idea:     Color(hex: "B980E4") // bright lavender
-        case .note:     Color(hex: "4DB2DA") // bright sky
+        case .todo:     Color(hex: "7FBA9C")
+        case .reminder: Color(hex: "EDA97F")
+        case .idea:     Color(hex: "AE98EA")
+        case .note:     Color(hex: "8DB2D6")
+        }
+    }
+
+    /// Light → deep: the kind's own soft orb.
+    var gradient: [Color] {
+        switch self {
+        case .todo:     [Color(hex: "DCEFD2"), Color(hex: "B8D8A8"), Color(hex: "4E9C8F")]
+        case .reminder: [Color(hex: "FCEBCB"), Color(hex: "F6D29B"), Color(hex: "E58A6B")]
+        case .idea:     [Color(hex: "EEE6FC"), Color(hex: "D6C6F5"), Color(hex: "8A6FE0")]
+        case .note:     [Color(hex: "E8F4FA"), Color(hex: "CFE6F2"), Color(hex: "5C86B8")]
         }
     }
 
     var glyph: String {
         switch self {
         case .todo:     "checkmark"
-        case .reminder: "bell.fill"
-        case .idea:     "lightbulb.fill"
+        case .reminder: "bell"
+        case .idea:     "lightbulb"
         case .note:     "text.quote"
-        }
-    }
-
-    /// Each category gets its own frozen blob silhouette for badges.
-    var blobPhase: Double {
-        switch self {
-        case .todo: 0.4
-        case .reminder: 1.9
-        case .idea: 3.3
-        case .note: 4.8
         }
     }
 
@@ -98,5 +157,86 @@ extension MemoCategory {
         case .idea: "ideas"
         case .note: "notes"
         }
+    }
+}
+
+/// How bright a piece of glass is.
+enum GlassLevel { case plain, selected, primary }
+
+/// A solid card: big soft corners and a hairline. Used for filled (selected) states.
+struct CardBackground: View {
+    var radius: CGFloat = Theme.radius
+    var fill: Color = Theme.card
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(fill)
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+            .shadow(color: Theme.shadow, radius: 2, y: 1)
+    }
+}
+
+extension View {
+    /// Cards are glass over the night; pass `fill` for a solid card instead.
+    @ViewBuilder
+    func card(radius: CGFloat = Theme.radius, fill: Color? = nil) -> some View {
+        if let fill {
+            background(CardBackground(radius: radius, fill: fill))
+        } else {
+            // The one card: frosted white glass with a soft shadow (solid white on the Watch).
+            glass(in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .shadow(color: Theme.shadow, radius: 14, y: 6)
+        }
+    }
+
+    /// Every control is glass. Plain for most; `.selected` and `.primary` are
+    /// the same glass, just brighter. `tint` colours it (e.g. danger).
+    @ViewBuilder
+    func glass<S: Shape>(_ level: GlassLevel = .plain, tint: Color? = nil, in shape: S) -> some View {
+        #if os(watchOS)
+        // watchOS renders clear glass grey on a light screen: plain surfaces are solid white there.
+        if Theme.isLight && level == .plain && tint == nil {
+            background(shape.fill(.white.opacity(0.92)))
+                .shadow(color: Theme.shadow, radius: 6, y: 3)
+        } else {
+            liquidGlass(level, tint: tint, in: shape)
+        }
+        #else
+        liquidGlass(level, tint: tint, in: shape)
+        #endif
+    }
+
+    private func liquidGlass<S: Shape>(_ level: GlassLevel, tint: Color?, in shape: S) -> some View {
+        // On light, plain glass is frosted white, selected is a light ink wash,
+        // and primary is solid ink so its white label reads.
+        let fallback: Color = Theme.isLight
+            ? (level == .plain ? .white.opacity(0.5) : level == .selected ? Theme.fg.opacity(0.1) : Theme.fg.opacity(0.92))
+            : .white.opacity(level == .plain ? 0.04 : level == .selected ? 0.22 : 0.3)
+        // A tinted primary (delete, send) is near-solid on light so it reads at full strength.
+        let tinted = tint?.opacity(Theme.isLight && level == .primary ? 0.95 : 0.45)
+        return glassEffect(.regular.tint(tinted ?? fallback), in: shape)
+    }
+
+    /// A thought on glass, tinted by its kind, with a faint glow of that colour.
+    /// A thought's surface: on iPhone, a card filled with the kind's colour (the
+    /// tag colour, deep to slightly lighter); kind-tinted glass on the Watch.
+    @ViewBuilder
+    func thoughtSurface(_ kind: MemoCategory, radius: CGFloat = 24, glow: Bool = true) -> some View {
+        if Theme.isLight {
+            background(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(LinearGradient(colors: [kind.gradient[2], kind.gradient[2].mix(with: kind.gradient[1], by: 0.3)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(Grain(opacity: 0.12).clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
+            )
+            .shadow(color: kind.gradient[2].opacity(glow ? 0.28 : 0.1), radius: 14, y: 6)
+        } else {
+            thoughtGlass(kind, radius: radius, glow: glow)
+        }
+    }
+
+    func thoughtGlass(_ kind: MemoCategory, radius: CGFloat = 24, glow: Bool = true) -> some View {
+        glassEffect(.regular.tint(kind.gradient[2].opacity(0.22)), in: .rect(cornerRadius: radius))
+            .shadow(color: kind.gradient[2].opacity(glow ? 0.3 : 0), radius: 16, y: 6)
     }
 }

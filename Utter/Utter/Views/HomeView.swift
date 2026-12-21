@@ -2,7 +2,7 @@
 //  HomeView.swift
 //  Utter
 //
-//  Home is the inbox: filters, memos grouped by day, and the blob shutter.
+//  Home is the inbox: filters, thoughts grouped by kind, and the orb shutter.
 //
 
 import SwiftUI
@@ -35,7 +35,7 @@ struct HomeView: View {
 
     var body: some View {
         ZStack {
-            Theme.ink.ignoresSafeArea()
+            NightBackdrop()
 
             VStack(spacing: 0) {
                 header
@@ -51,6 +51,9 @@ struct HomeView: View {
         .onAppear {
             if UserDefaults.standard.bool(forKey: "previewCalendar") {
                 calendarMemo = store.memos.first { $0.category == .reminder && !$0.isDone }
+            }
+            if UserDefaults.standard.bool(forKey: "previewReview") {
+                draft = ReviewDraft(text: "remind me to call mom tomorrow at 6pm", category: .reminder, source: .live)
             }
         }
         #endif
@@ -94,11 +97,11 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(alignment: .lastTextBaseline) {
-            Wordmark(size: 36)
+            Wordmark(size: 32)
             Spacer()
             Text(greeting)
-                .font(Theme.rounded(14, .semibold))
-                .foregroundStyle(Theme.muted)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.text2)
         }
         .padding(.horizontal, 22)
         .padding(.top, 8)
@@ -116,15 +119,14 @@ struct HomeView: View {
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Chip(title: "all", count: store.count(of: nil), glyph: .thought, selected: filter == nil, namespace: chipSpace) {
+                Chip(title: "all", count: store.count(of: nil), selected: filter == nil, namespace: chipSpace) {
                     withAnimation(Theme.snappy) { filter = nil }
                 }
                 ForEach(MemoCategory.allCases) { cat in
                     Chip(
                         title: cat.label,
                         count: store.count(of: cat),
-                        glyph: cat.glyphKind,
-                        tint: cat.tint,
+                        kind: cat,
                         selected: filter == cat,
                         namespace: chipSpace
                     ) {
@@ -135,6 +137,7 @@ struct HomeView: View {
             .padding(.horizontal, 22)
             .padding(.vertical, 14)
         }
+        .scrollEdgeEffectHidden(true, for: .all)
         .sensoryFeedback(.selection, trigger: filter)
     }
 
@@ -167,34 +170,24 @@ struct HomeView: View {
                         )
                         .listRowStyle()
                     }
-                } header: {
-                    sectionHeader("from your watch", icon: Icon.watch)
                 }
             }
 
             ForEach(groups, id: \.category) { group in
                 Section {
-                    if group.category == .todo {
-                        TodoSheetHeader(open: group.memos.filter { !$0.isDone }.count, total: group.memos.count)
-                            .background(PaperSheet(position: .top))
-                            .listRowStyle(top: 0, bottom: 0)
-                    }
-                    ForEach(Array(group.memos.enumerated()), id: \.element.id) { index, memo in
-                        thought(memo, index: index, isLast: index == group.memos.count - 1)
+                    ForEach(group.memos) { memo in
+                        thought(memo)
                             .contentShape(Rectangle())
                             .onTapGesture { edit(memo) }
                             .thoughtSwipes(memo: memo, toggle: { toggle(memo) }, delete: { pendingDelete = memo })
-                    }
-                } header: {
-                    // The checklist sheet carries its own title.
-                    if group.category != .todo {
-                        sectionHeader(group.category.sectionTitle, glyph: group.category)
                     }
                 }
             }
         }
         .listStyle(.plain)
         .listSectionSpacing(8)
+        // No hard edge where the list meets the filters: one continuous background.
+        .scrollEdgeEffectHidden(true, for: .all)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .overlay {
@@ -206,34 +199,15 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func thought(_ memo: VoiceMemo, index: Int, isLast: Bool) -> some View {
-        switch memo.category {
-        case .todo:
-            TodoLine(memo: memo) { toggle(memo) }
-                .background(PaperSheet(position: isLast ? .bottom : .middle))
-                .listRowStyle(top: 0, bottom: isLast ? 6 : 0)
-        case .reminder:
-            ReminderCard(memo: memo) {
-                Button { calendarMemo = memo } label: {
-                    Image(systemName: "calendar.badge.plus")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(memo.category.tint))
-                }
-                .buttonStyle(PressableStyle(scale: 0.85))
-                .accessibilityLabel("Add to Calendar")
+    private func thought(_ memo: VoiceMemo) -> some View {
+        if memo.category == .reminder {
+            ThoughtRow(memo: memo) {
+                CircleIconButton(systemName: "calendar.badge.plus", size: 36) { calendarMemo = memo }
+                    .accessibilityLabel("Add to Calendar")
             }
             .listRowStyle()
-        case .idea:
-            IdeaNote(memo: memo)
-                // Scatter the pile a little.
-                .padding(.leading, index.isMultiple(of: 2) ? 0 : 28)
-                .padding(.trailing, index.isMultiple(of: 2) ? 28 : 0)
-                .padding(.vertical, 6)
-                .listRowStyle()
-        case .note:
-            NoteCard(memo: memo)
+        } else {
+            ThoughtRow(memo: memo, onToggle: memo.category == .todo ? { toggle(memo) } : nil)
                 .listRowStyle()
         }
     }
@@ -245,35 +219,23 @@ struct HomeView: View {
         if finishesTodos { confetti += 1 }
     }
 
-    @ViewBuilder
-    private func sectionHeader(_ title: String, icon: String? = nil, glyph category: MemoCategory? = nil) -> some View {
-        Group {
-            if let category {
-                HStack(spacing: 6) {
-                    Glyph(category.glyphKind).fill(category.tint).frame(width: 12, height: 12)
-                    Eyebrow(title)
-                }
-            } else {
-                Eyebrow(title, icon: icon)
-            }
-        }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 6)
-            .padding(.top, 6)
-            .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 4, trailing: 22))
-    }
-
     private var emptyState: some View {
         VStack(spacing: 18) {
-            UtterMark(calm: 0.02, blob: Theme.surface)
-                .frame(width: 96, height: 96)
+            Group {
+                if let filter {
+                    KindOrb(kind: filter, size: 88, live: true)
+                } else {
+                    Orb().frame(width: 88, height: 88)
+                }
+            }
+            .opacity(0.9)
             VStack(spacing: 6) {
                 Text(filter.map { "no \($0.plural) yet." } ?? "nothing here. yet.")
-                    .font(Theme.display(24))
-                    .foregroundStyle(Theme.paper)
-                Text("hold the blob and say a thought out loud.")
-                    .font(Theme.rounded(15, .medium))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.display(22))
+                    .foregroundStyle(Theme.fg)
+                Text("hold the orb and say a thought out loud.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text2)
             }
         }
         .padding(.bottom, 40)
@@ -288,23 +250,30 @@ struct HomeView: View {
                 if let toast {
                     HStack(spacing: 7) {
                         if let toastCategory {
-                            Glyph(toastCategory.glyphKind)
-                                .frame(width: 14, height: 14)
+                            KindOrb(kind: toastCategory, size: 14)
                         }
                         Text(toast)
                     }
-                    .font(Theme.rounded(14, .heavy))
-                    .foregroundStyle(Theme.ink)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.fg)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(toastCategory?.tint ?? Theme.paper))
+                    .glass(.selected, in: Capsule())
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
             .frame(height: 34)
 
-            UtterMark(level: pressStart == nil ? 0 : speech.levels.recentLevel)
-                .frame(width: 88, height: 88)
+            LiveLevel(meter: speech.meter) { live, pitch in
+                let level = pressStart == nil ? 0 : live
+                ZStack {
+                    Aura(level: level, blur: 22)
+                        .frame(width: 110, height: 110)
+                    OrbButton(mode: pressStart == nil ? .idle : .recording, level: level, pitch: pitch)
+                        .frame(width: 80, height: 80)
+                }
+            }
+            .frame(width: 84, height: 84)
                 .scaleEffect(pressStart == nil ? 1 : 0.9)
                 .animation(.spring(response: 0.3, dampingFraction: 0.55), value: pressStart == nil)
                 .contentShape(Circle())
@@ -316,14 +285,14 @@ struct HomeView: View {
                 .accessibilityAction { toggleForAccessibility() }
 
             Text("hold to talk")
-                .font(Theme.rounded(12, .bold))
-                .foregroundStyle(Theme.muted)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.text2)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .padding(.bottom, 4)
         .background {
-            LinearGradient(colors: [Theme.ink.opacity(0), Theme.ink, Theme.ink], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg, Theme.bg], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
@@ -458,12 +427,10 @@ private extension View {
     func thoughtSwipes(memo: VoiceMemo, toggle: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
         swipeActions(edge: .leading) {
             Button(action: toggle) {
-                // iOS repaints swipe icons white; a pre-colored image
-                // keeps it black on the white button (same as the Watch).
-                Image(uiImage: HomeView.blackSymbol(memo.isDone ? "arrow.uturn.backward" : "checkmark"))
+                Image(systemName: memo.isDone ? "arrow.uturn.backward" : "checkmark")
                     .accessibilityLabel(memo.isDone ? "undo" : "done")
             }
-            .tint(Theme.paper)
+            .tint(Theme.fg)
         }
         .swipeActions(edge: .trailing) {
             Button(action: delete) {
@@ -472,13 +439,5 @@ private extension View {
             }
             .tint(Theme.danger)
         }
-    }
-}
-
-extension HomeView {
-    static func blackSymbol(_ name: String) -> UIImage {
-        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .heavy)
-        return (UIImage(systemName: name, withConfiguration: config) ?? UIImage())
-            .withTintColor(.black, renderingMode: .alwaysOriginal)
     }
 }

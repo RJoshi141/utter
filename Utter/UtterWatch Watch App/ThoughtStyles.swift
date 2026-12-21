@@ -2,33 +2,12 @@
 //  ThoughtStyles.swift
 //  Utter
 //
-//  Every category has its own look: todos are a paper checklist, reminders are
-//  tear-off calendar pages, ideas are scribbled sticky notes, notes are typed.
-//  Mirrored from the iPhone target (Utter/DesignSystem/ThoughtStyles.swift) — keep in sync.
+//  How thoughts are ordered, when reminders are due, and the one calm row every
+//  thought is drawn with. Identical in both targets — keep in sync.
+//  `compact` sizes things for the Watch.
 //
 
 import SwiftUI
-import CoreText
-
-// MARK: - Fonts & paper
-
-enum UtterFonts {
-    /// Caveat (SIL OFL, bundled) is the scribble hand for ideas.
-    static func register() {
-        guard let url = Bundle.main.url(forResource: "Caveat", withExtension: "ttf") else { return }
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-    }
-}
-
-extension Theme {
-    static func scribble(_ size: CGFloat) -> Font { .custom("Caveat-Regular", size: size).weight(.bold) }
-    static func typewriter(_ size: CGFloat) -> Font { .custom("CourierNewPS-BoldMT", size: size) }
-
-    static let sheet = Color(hex: "F7F3E8")
-    static let sheetRule = Color(hex: "D3E0EC")
-    static let sheetMargin = Color(hex: "EBA9A5")
-    static let sheetInk = Color(hex: "1C1C1C")
-}
 
 extension MemoCategory {
     /// Order on screen: what's coming up first, loose thoughts last.
@@ -155,326 +134,206 @@ enum ReminderDue {
     }
 }
 
-// MARK: - Reminder: a tear-off calendar page
+// MARK: - Small pieces
 
+/// A date on a little card: the month in the reminder's coral, the day big.
 struct CalendarTile: View {
-    /// nil shows a "someday" page.
+    /// nil shows a "someday" card.
     let date: Date?
-    var tint: Color = MemoCategory.reminder.tint
+    var tint: Color = MemoCategory.reminder.gradient[2]
     var size: CGFloat = 56
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(date?.formatted(.dateTime.month(.abbreviated)).uppercased() ?? "SOON")
-                .font(Theme.rounded(size * 0.2, .black))
-                .foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, size * 0.05)
-                .background(tint)
-            VStack(spacing: -size * 0.04) {
-                if let date {
-                    Text(date.formatted(.dateTime.day()))
-                        .font(Theme.rounded(size * 0.42, .black))
-                    Text(date.formatted(.dateTime.weekday(.abbreviated)).lowercased())
-                        .font(Theme.rounded(size * 0.16, .heavy))
-                        .opacity(0.45)
-                } else {
-                    Glyph(.reminder)
-                        .frame(width: size * 0.36, height: size * 0.36)
-                    Text("someday")
-                        .font(Theme.rounded(size * 0.15, .heavy))
-                        .opacity(0.45)
-                        .padding(.top, size * 0.06)
-                }
+        VStack(spacing: size * 0.02) {
+            Text(date?.formatted(.dateTime.month(.abbreviated)).lowercased() ?? "soon")
+                .font(.system(size: size * 0.18, weight: .medium))
+                .foregroundStyle(tint)
+            if let date {
+                Text(date.formatted(.dateTime.day()))
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .monospacedDigit()
+                Text(date.formatted(.dateTime.weekday(.abbreviated)).lowercased())
+                    .font(.system(size: size * 0.15))
+                    .foregroundStyle(Theme.text2)
+            } else {
+                Image(systemName: "bell")
+                    .font(.system(size: size * 0.3))
+                    .foregroundStyle(Theme.fg)
+                    .padding(.vertical, size * 0.04)
             }
-            .foregroundStyle(Theme.ink)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.sheet)
         }
         .frame(width: size, height: size * 1.1)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+        .card(radius: size * 0.26)
         .accessibilityHidden(true)
     }
 }
 
-struct ReminderCard<Accessory: View>: View {
-    let memo: VoiceMemo
-    var compact = false
-    @ViewBuilder var accessory: () -> Accessory
-
-    var body: some View {
-        let tint = memo.category.tint
-        HStack(spacing: compact ? 9 : 14) {
-            CalendarTile(date: ReminderDue.due(for: memo)?.date, size: compact ? 38 : 56)
-                .opacity(memo.isDone ? 0.35 : 1)
-                .overlay {
-                    if memo.isDone {
-                        Glyph(.check).fill(Theme.paper).frame(width: compact ? 16 : 22, height: compact ? 16 : 22)
-                    }
-                }
-
-            VStack(alignment: .leading, spacing: compact ? 3 : 5) {
-                Text(memo.text)
-                    .font(compact ? Theme.rounded(14, .bold) : .system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.paper.opacity(memo.isDone ? 0.4 : 1))
-                    .strikethrough(memo.isDone, color: Theme.paper.opacity(0.4))
-                    .lineLimit(compact ? 3 : 4)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 4) {
-                    Glyph(.reminder).fill(tint).frame(width: compact ? 9 : 12, height: compact ? 9 : 12)
-                    Text(ReminderDue.label(for: memo))
-                        .lineLimit(1)
-                }
-                .font(Theme.rounded(compact ? 10 : 12, .bold))
-                .foregroundStyle(tint.opacity(memo.isDone ? 0.5 : 1))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            accessory()
-        }
-        .padding(compact ? 8 : 12)
-        .background(
-            RoundedRectangle(cornerRadius: compact ? 16 : 22, style: .continuous)
-                .fill(Theme.surface)
-        )
-    }
-}
-
-extension ReminderCard where Accessory == EmptyView {
-    init(memo: VoiceMemo, compact: Bool = false) {
-        self.init(memo: memo, compact: compact) { EmptyView() }
-    }
-}
-
-// MARK: - Todo: a line on a paper checklist
-
-/// Where a row sits on the sheet, so stacked rows read as one piece of paper.
-enum SheetPosition { case top, middle, bottom, single }
-
-struct PaperSheet: View {
-    var position: SheetPosition = .single
-    var radius: CGFloat = 20
-    var margin: CGFloat = 50
-    var ruled = true
-
-    var body: some View {
-        let top: CGFloat = position == .top || position == .single ? radius : 0
-        let bottom: CGFloat = position == .bottom || position == .single ? radius : 0
-        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-        shape
-            .fill(Theme.sheet)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(Theme.sheetMargin).frame(width: 1.5).padding(.leading, margin)
-            }
-            .overlay(alignment: .bottom) {
-                if ruled && position != .bottom && position != .single {
-                    Rectangle().fill(Theme.sheetRule).frame(height: 1.5)
-                }
-            }
-            .clipShape(shape)
-    }
-}
-
-/// A pen-drawn box; ticks green with a black check.
-struct PaperCheckbox: View {
+/// A round checkbox: a hairline ring, filled solid with a tick when done.
+struct Checkbox: View {
     let done: Bool
-    var size: CGFloat = 22
+    var size: CGFloat = 24
+    /// The card colour it sits on, if any: then it draws in white, ticked in that colour.
+    var onColor: Color? = nil
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(done ? MemoCategory.todo.tint : .clear)
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .strokeBorder(Theme.sheetInk, lineWidth: size * 0.1)
-            if done {
-                Glyph(.check)
-                    .fill(Theme.sheetInk)
-                    .frame(width: size * 0.62, height: size * 0.62)
-                    .transition(.scale(scale: 0.3).combined(with: .opacity))
-            }
+            Circle().strokeBorder(onColor == nil ? Theme.text3 : .white.opacity(0.8), lineWidth: 1.5).opacity(done ? 0 : 1)
+            Circle().fill(onColor == nil ? Theme.fg : .white).scaleEffect(done ? 1 : 0.4).opacity(done ? 1 : 0)
+            Image(systemName: "checkmark")
+                .font(.system(size: size * 0.45, weight: .semibold))
+                .foregroundStyle(onColor ?? Theme.bg)
+                .scaleEffect(done ? 1 : 0.3)
+                .opacity(done ? 1 : 0)
         }
         .frame(width: size, height: size)
-        .rotationEffect(.degrees(-3))
+        .animation(Theme.bouncy, value: done)
     }
 }
 
-struct TodoLine: View {
-    let memo: VoiceMemo
+/// The kind's name on a solid tinted pill, as on the onboarding glass.
+struct KindTag: View {
+    let kind: MemoCategory
     var compact = false
-    var margin: CGFloat = 50
-    var onToggle: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 0) {
-            Group {
-                if let onToggle {
-                    Button(action: onToggle) {
-                        PaperCheckbox(done: memo.isDone, size: compact ? 16 : 22)
-                            .frame(width: margin, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                        .accessibilityLabel(memo.isDone ? "Mark not done" : "Mark done")
-                } else {
-                    PaperCheckbox(done: memo.isDone, size: compact ? 16 : 22)
-                }
-            }
-            .frame(width: margin)
+        Text(kind.label)
+            .font(.system(size: compact ? 10 : 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, compact ? 7 : 9)
+            .padding(.vertical, compact ? 2.5 : 4)
+            .background(Capsule().fill(kind.gradient[2].opacity(Theme.isLight ? 0.9 : 0.55)))
+    }
+}
 
-            Text(memo.text)
-                .font(compact ? Theme.rounded(14, .bold) : .system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.sheetInk.opacity(memo.isDone ? 0.35 : 1))
-                .strikethrough(memo.isDone, color: Theme.sheetInk.opacity(0.55))
-                .lineLimit(compact ? 3 : 4)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, compact ? 7 : 12)
+/// A due time as a quiet pill.
+struct DuePill: View {
+    let text: String
+    var compact = false
+    /// On a coloured card: white text on a light white wash.
+    var onColor = false
 
-            if !compact {
-                Text(memo.date.formatted(date: .omitted, time: .shortened).lowercased())
-                    .font(Theme.rounded(11, .bold))
-                    .foregroundStyle(Theme.sheetInk.opacity(0.3))
-                    .padding(.leading, 8)
-            }
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "bell")
+            Text(text).lineLimit(1)
         }
-        .padding(.vertical, compact ? 9 : 14)
-        .padding(.trailing, compact ? 10 : 16)
+        .font(.system(size: compact ? 10 : 12, weight: .medium))
+        .foregroundStyle(onColor ? .white.opacity(0.92) : Theme.text2)
+        .padding(.horizontal, compact ? 7 : 9)
+        .padding(.vertical, compact ? 3 : 5)
+        .background(Capsule().fill(onColor ? .white.opacity(0.2) : Theme.sunken))
+    }
+}
+
+// MARK: - The thought row
+
+/// Every thought, every kind: a pill of glass tinted by its kind, with its orb
+/// (or a checkbox for todos), the words, and a line with its kind tag and detail.
+struct ThoughtRow<Accessory: View>: View {
+    let memo: VoiceMemo
+    var compact = false
+    var onToggle: (() -> Void)? = nil
+    @ViewBuilder var accessory: () -> Accessory
+
+    private var lead: CGFloat { compact ? 18 : 26 }
+
+    /// On iPhone the card is filled with the kind's colour, so its text is white;
+    /// on the Watch the card is tinted glass on black and uses the usual inks.
+    private var ink: Color { Theme.isLight ? .white : Theme.fg }
+    private var ink3: Color { Theme.isLight ? .white.opacity(0.62) : Theme.text3 }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: compact ? 9 : 14) {
+            leading
+                .padding(.top, compact ? 1 : 0)
+
+            VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+                Text(memo.text)
+                    .font(compact ? .system(size: 15) : Theme.body)
+                    .foregroundStyle(memo.isDone ? ink3 : ink)
+                    .strikethrough(memo.isDone, color: ink3)
+                    .lineLimit(compact ? 3 : 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                meta
+            }
+
+            accessory()
+        }
+        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.vertical, compact ? 10 : 13)
+        .thoughtSurface(memo.category, radius: compact ? 20 : 24, glow: !compact && !memo.isDone)
+        .opacity(memo.isDone ? 0.7 : 1)
         .animation(Theme.bouncy, value: memo.isDone)
     }
-}
 
-/// The top of the checklist sheet.
-struct TodoSheetHeader: View {
-    let open: Int
-    let total: Int
-    var margin: CGFloat = 50
-    var compact = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("to do.")
-                .font(Theme.scribble(compact ? 22 : 30))
-            Spacer()
-            Text(open == 0 ? "all done!" : "\(open) left")
-                .font(Theme.rounded(compact ? 11 : 13, .heavy))
-                .opacity(0.45)
-                .contentTransition(.numericText())
-        }
-        .foregroundStyle(Theme.sheetInk)
-        .padding(.leading, margin + (compact ? 7 : 12))
-        .padding(.trailing, compact ? 10 : 16)
-        .padding(.top, compact ? 8 : 12)
-        .padding(.bottom, compact ? 2 : 6)
-    }
-}
-
-// MARK: - Idea: a scribbled sticky note
-
-struct IdeaNote: View {
-    let memo: VoiceMemo
-    var compact = false
-
-    /// A steady, per-thought tilt so the pile looks hand-placed.
-    private var tilt: Double {
-        let b = memo.id.uuid
-        return (Double(b.0 % 5) - 2) * (compact ? 0.6 : 0.9)
-    }
-
-    var body: some View {
-        let tint = memo.category.tint
-        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
-            HStack(alignment: .top) {
-                Glyph(memo.isDone ? .check : .idea)
-                    .fill(Theme.ink)
-                    .frame(width: compact ? 13 : 18, height: compact ? 13 : 18)
-                Spacer()
-                Text(memo.date.formatted(date: .omitted, time: .shortened).lowercased())
-                    .font(Theme.scribble(compact ? 14 : 17))
-                    .foregroundStyle(Theme.ink.opacity(0.5))
+    @ViewBuilder
+    private var leading: some View {
+        if memo.category == .todo {
+            if let onToggle {
+                Button(action: onToggle) {
+                    Checkbox(done: memo.isDone, size: lead, onColor: Theme.isLight ? memo.category.gradient[2] : nil)
+                        .padding(8)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(-8)
+                .accessibilityLabel(memo.isDone ? "Mark not done" : "Mark done")
+            } else {
+                Checkbox(done: memo.isDone, size: lead, onColor: Theme.isLight ? memo.category.gradient[2] : nil)
             }
-            Text(memo.text)
-                .font(Theme.scribble(compact ? 21 : 27))
-                .foregroundStyle(Theme.ink.opacity(memo.isDone ? 0.4 : 0.9))
-                .strikethrough(memo.isDone, color: Theme.ink.opacity(0.6))
-                .lineSpacing(compact ? -3 : -4)
-                .lineLimit(compact ? 4 : 6)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if !Theme.isLight {
+            // On iPhone the card's colour says the kind, so no orb.
+            KindOrb(kind: memo.category, size: lead)
+                .overlay {
+                    if memo.isDone {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: lead * 0.45, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .opacity(memo.isDone ? 0.5 : 1)
         }
-        .padding(.horizontal, compact ? 10 : 16)
-        .padding(.top, compact ? 10 : 14)
-        .padding(.bottom, compact ? 8 : 14)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4, bottomTrailingRadius: compact ? 16 : 24, topTrailingRadius: 4, style: .continuous)
-                .fill(tint.opacity(memo.isDone ? 0.45 : 1))
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 4)
-        )
-        .overlay(alignment: .top) {
-            // A strip of tape holding it up.
-            Rectangle()
-                .fill(Color.white.opacity(0.4))
-                .frame(width: compact ? 30 : 48, height: compact ? 10 : 15)
-                .rotationEffect(.degrees(-tilt * 2 - 3))
-                .offset(y: compact ? -5 : -7)
-        }
-        .rotationEffect(.degrees(tilt))
     }
-}
 
-// MARK: - Note: typed out
-
-struct NoteCard: View {
-    let memo: VoiceMemo
-    var compact = false
-
-    var body: some View {
-        let tint = memo.category.tint
-        VStack(alignment: .leading, spacing: compact ? 4 : 8) {
-            Text("\u{201C}")
-                .font(.system(size: compact ? 30 : 46, weight: .black, design: .serif))
-                .foregroundStyle(tint)
-                .frame(height: compact ? 14 : 22, alignment: .top)
-                .accessibilityHidden(true)
-            Text(memo.text)
-                .font(Theme.typewriter(compact ? 13 : 16))
-                .foregroundStyle(Theme.paper.opacity(memo.isDone ? 0.4 : 0.92))
-                .strikethrough(memo.isDone, color: Theme.paper.opacity(0.4))
-                .lineSpacing(compact ? 1 : 3)
-                .lineLimit(compact ? 4 : 6)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                Glyph(memo.isDone ? .check : .note).fill(tint).frame(width: compact ? 9 : 12, height: compact ? 9 : 12)
+    @ViewBuilder
+    private var meta: some View {
+        HStack(spacing: 6) {
+            // On iPhone the card's colour says the kind, so no tag.
+            if !Theme.isLight { KindTag(kind: memo.category, compact: compact) }
+            if memo.category == .reminder {
+                DuePill(text: ReminderDue.label(for: memo), compact: compact, onColor: Theme.isLight)
+            } else if !compact {
                 Text(memo.date.formatted(date: .omitted, time: .shortened).lowercased())
+                    .font(Theme.caption)
+                    .foregroundStyle(ink3)
             }
-            .font(Theme.rounded(compact ? 10 : 12, .bold))
-            .foregroundStyle(tint.opacity(0.8))
         }
-        .padding(.horizontal, compact ? 10 : 18)
-        .padding(.top, compact ? 8 : 14)
-        .padding(.bottom, compact ? 9 : 16)
-        .background(
-            RoundedRectangle(cornerRadius: compact ? 14 : 20, style: .continuous)
-                .fill(tint.opacity(0.11))
-        )
     }
 }
 
-// MARK: - Confetti
+extension ThoughtRow where Accessory == EmptyView {
+    init(memo: VoiceMemo, compact: Bool = false, onToggle: (() -> Void)? = nil) {
+        self.init(memo: memo, compact: compact, onToggle: onToggle) { EmptyView() }
+    }
+}
 
-/// A one-shot burst in the category colors. Bump `trigger` to fire it.
+// MARK: - Celebration
+
+/// A soft, one-shot rise of little kind-coloured orbs. Bump `trigger` to fire it.
 struct ConfettiBurst: View {
     let trigger: Int
-    var count = 70
+    var count = 36
 
     @State private var start: Date?
 
     private struct Piece {
-        let x: Double, drift: Double, speed: Double, spin: Double, size: Double, color: Color, round: Bool, delay: Double
+        let x: Double, drift: Double, speed: Double, size: Double, colors: [Color], delay: Double
     }
 
     @State private var pieces: [Piece] = []
-    private let duration = 2.6
+    private let duration = 2.2
 
     var body: some View {
         TimelineView(.animation(paused: start == nil)) { context in
@@ -483,17 +342,19 @@ struct ConfettiBurst: View {
                 let t = context.date.timeIntervalSince(start)
                 for p in pieces {
                     let life = t - p.delay
-                    guard life > 0 else { continue }
-                    let y = -20 + p.speed * life * size.height * 0.45 + 0.5 * 900 * life * life * 0.35
-                    guard y < size.height + 30 else { continue }
-                    let x = p.x * size.width + sin(life * 3 + p.drift * 6) * 26 + p.drift * 60 * life
+                    guard life > 0, life < duration else { continue }
+                    let k = life / duration
+                    // Float up from the bottom, slowing as they go.
+                    let y = size.height * (1.02 - p.speed * (1 - pow(1 - k, 2.2)))
+                    let x = p.x * size.width + sin(life * 2 + p.drift * 6) * 14 + p.drift * 30 * k
+                    let r = p.size * (0.6 + 0.4 * sin(.pi * min(1, k * 1.6)))
                     var piece = ctx
-                    piece.opacity = max(0, min(1, (duration - life) * 1.5))
-                    piece.translateBy(x: x, y: y)
-                    piece.rotate(by: .radians(p.spin * life))
-                    let rect = CGRect(x: -p.size / 2, y: -p.size / 4, width: p.size, height: p.round ? p.size : p.size / 2)
-                    let path = p.round ? Path(ellipseIn: rect) : Path(roundedRect: rect, cornerRadius: 1.5)
-                    piece.fill(path, with: .color(p.color))
+                    piece.opacity = min(1, k * 6) * (1 - k)
+                    let rect = CGRect(x: x - r / 2, y: y - r / 2, width: r, height: r)
+                    piece.fill(
+                        Path(ellipseIn: rect),
+                        with: .radialGradient(Gradient(colors: p.colors), center: CGPoint(x: rect.minX + r * 0.32, y: rect.minY + r * 0.28), startRadius: 0, endRadius: r)
+                    )
                 }
             }
         }
@@ -503,23 +364,21 @@ struct ConfettiBurst: View {
     }
 
     private func fire() {
-        let colors = MemoCategory.allCases.map(\.tint) + [Theme.paper]
+        let palettes = MemoCategory.allCases.map(\.gradient) + [Theme.brand]
         pieces = (0..<count).map { _ in
             Piece(
-                x: .random(in: 0...1),
+                x: .random(in: 0.05...0.95),
                 drift: .random(in: -1...1),
-                speed: .random(in: 0.2...0.9),
-                spin: .random(in: -8...8),
-                size: .random(in: 6...12),
-                color: colors.randomElement()!,
-                round: Bool.random() && Bool.random(),
-                delay: .random(in: 0...0.35)
+                speed: .random(in: 0.35...0.85),
+                size: .random(in: 10...26),
+                colors: palettes.randomElement()!,
+                delay: .random(in: 0...0.4)
             )
         }
         start = .now
         let current = start
         Task {
-            try? await Task.sleep(for: .seconds(duration + 0.5))
+            try? await Task.sleep(for: .seconds(duration + 0.6))
             if start == current { start = nil }
         }
     }
