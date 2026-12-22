@@ -77,10 +77,9 @@ struct Chip: View {
                         .contentTransition(.numericText())
                 }
             }
-            .foregroundStyle(selected ? Theme.fg : Theme.text2)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .glass(selected ? .selected : .plain, in: Capsule())
+            .pick(selected: selected, in: Capsule())
             .animation(Theme.snappy, value: selected)
             .contentShape(Capsule())
         }
@@ -256,3 +255,4 @@ struct LiveLevel<Content: View>: View {
 
     var body: some View { content(meter.value, meter.pitch) }
 }
+

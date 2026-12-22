@@ -120,12 +120,13 @@ struct ReviewSheet: View {
             if draft.heardNothing {
                 Text("couldn't make out the words. type your thought instead.")
                     .font(Theme.rounded(14, .medium))
-                    .foregroundStyle(Theme.text2)
+                    .foregroundStyle(Theme.onBg2)
                     .padding(.top, 8)
             }
 
             TextField(draft.heardNothing ? "your thought…" : "say something…", text: $text, axis: .vertical)
                 .font(.system(size: 22))
+                .foregroundStyle(Theme.fg)
                 .lineLimit(2...8)
                 .focused($editing)
                 .padding(18)
@@ -142,11 +143,11 @@ struct ReviewSheet: View {
                 }
 
             HStack(spacing: 8) {
-                Eyebrow("file under")
+                Eyebrow("file under", color: Theme.onBg2)
                 if !userPicked {
                     Text("✦ guessed")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.text3)
+                        .foregroundStyle(Theme.onBg2.opacity(0.75))
                         .transition(.opacity)
                 }
             }
@@ -208,11 +209,11 @@ struct ReviewSheet: View {
             }
             .padding(.bottom, 12)
         }
-        .foregroundStyle(Theme.fg)
+        .foregroundStyle(Theme.onBg)
         .padding(.horizontal, 24)
         .presentationDetents([.large])
         .animation(Theme.snappy, value: category)
-        .presentationBackground(Theme.bg)
+        .sheetBackdrop()
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isLiveWithText)
@@ -235,12 +236,12 @@ struct ReviewSheet: View {
     @ViewBuilder
     private var whenRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Eyebrow("when")
+            Eyebrow("when", color: Theme.onBg2)
             if let current = due {
                 HStack {
                     Text(ReminderDue.label(for: VoiceMemo(text: "", category: .reminder, due: current, dueHasTime: dueHasTime)))
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Theme.fg)
+                        .foregroundStyle(Theme.onBg)
                         .contentTransition(.numericText())
                     Spacer()
                     Button {
@@ -248,7 +249,7 @@ struct ReviewSheet: View {
                     } label: {
                         Text("no date")
                             .font(Theme.rounded(13, .medium))
-                            .foregroundStyle(Theme.text2)
+                            .foregroundStyle(Theme.onBg2)
                     }
                     .buttonStyle(.plain)
                 }
@@ -256,7 +257,7 @@ struct ReviewSheet: View {
                     date: Binding(get: { current }, set: { due = $0; duePicked = true }),
                     hasTime: Binding(get: { dueHasTime }, set: { dueHasTime = $0; duePicked = true })
                 )
-                Eyebrow("alert").padding(.top, 6)
+                Eyebrow("alert", color: Theme.onBg2).padding(.top, 6)
                 AlertChips(selection: $alert)
             } else {
                 Button {
@@ -268,7 +269,7 @@ struct ReviewSheet: View {
                 } label: {
                     Label("pick a date & time", systemImage: "calendar.badge.plus")
                         .font(Theme.rounded(15, .medium))
-                        .foregroundStyle(Theme.fg)
+                        .foregroundStyle(Theme.isLight ? Color.white : Theme.fg)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
                         .glass(.primary, in: Capsule())
@@ -302,11 +303,11 @@ struct ReviewSheet: View {
         case .clip(let clip):
             Label(clip.date.formatted(date: .omitted, time: .shortened), systemImage: Icon.watch)
                 .font(Theme.rounded(13, .medium))
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.onBg2)
         case .edit(let memo):
             Text(memo.date.formatted(.relative(presentation: .named)))
                 .font(Theme.rounded(13, .medium))
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.onBg2)
         case .live:
             EmptyView()
         }

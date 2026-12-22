@@ -53,7 +53,7 @@ struct ClipCard: View {
             case .ready:
                 Text("review")
                     .font(Theme.rounded(14, .medium))
-                    .foregroundStyle(Theme.fg)
+                    .foregroundStyle(Theme.isLight ? Color.white : Theme.fg)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .glass(.primary, in: Capsule())

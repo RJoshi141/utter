@@ -89,9 +89,8 @@ struct WhenPicker: View {
                             Text(showCalendar ? "less" : "more")
                                 .font(Theme.rounded(11, .medium))
                         }
-                        .foregroundStyle(Theme.fg)
                         .frame(width: 58, height: 72)
-                        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .pick(selected: false, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(PressableStyle(scale: 0.92))
                     .accessibilityLabel(showCalendar ? "Hide calendar" : "Pick another day")
@@ -115,16 +114,15 @@ struct WhenPicker: View {
             VStack(spacing: 4) {
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(selected ? Theme.fg.opacity(0.8) : Theme.text2)
+                    .opacity(selected ? 0.8 : 0.7)
                 Text(day.formatted(.dateTime.day()))
                     .font(.system(size: 22, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.fg)
                 KindOrb(kind: .reminder, size: 6)
                     .opacity(selected ? 1 : 0)
             }
             .frame(width: 52, height: 72)
-            .glass(selected ? .selected : .plain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .pick(selected: selected, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .animation(Theme.snappy, value: selected)
         }
         .buttonStyle(PressableStyle(scale: 0.92))
@@ -182,10 +180,9 @@ struct WhenPicker: View {
                 Text(title)
                     .font(Theme.rounded(14, .medium))
             }
-            .foregroundStyle(selected ? Theme.fg : Theme.text2)
             .padding(.horizontal, 13)
             .padding(.vertical, 10)
-            .glass(selected ? .selected : .plain, in: Capsule())
+            .pick(selected: selected, in: Capsule())
             .animation(Theme.snappy, value: selected)
         }
         .buttonStyle(PressableStyle(scale: 0.92))
@@ -206,10 +203,9 @@ struct AlertChips: View {
                 Button { selection = option.minutes } label: {
                     Text(option.label)
                         .font(Theme.rounded(14, .medium))
-                        .foregroundStyle(selected ? Theme.fg : Theme.text2)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .glass(selected ? .selected : .plain, in: Capsule())
+                        .pick(selected: selected, in: Capsule())
                         .animation(Theme.snappy, value: selected)
                 }
                 .buttonStyle(PressableStyle(scale: 0.92))

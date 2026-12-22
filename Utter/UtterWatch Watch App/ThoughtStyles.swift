@@ -240,8 +240,8 @@ struct ThoughtRow<Accessory: View>: View {
 
     /// On iPhone the card is filled with the kind's colour, so its text is white;
     /// on the Watch the card is tinted glass on black and uses the usual inks.
-    private var ink: Color { Theme.isLight ? .white : Theme.fg }
-    private var ink3: Color { Theme.isLight ? .white.opacity(0.62) : Theme.text3 }
+    private var ink: Color { Theme.solidThoughts ? .white : Theme.fg }
+    private var ink3: Color { Theme.solidThoughts ? .white.opacity(0.62) : Theme.text3 }
 
     var body: some View {
         HStack(alignment: .top, spacing: compact ? 9 : 14) {
@@ -273,7 +273,7 @@ struct ThoughtRow<Accessory: View>: View {
         if memo.category == .todo {
             if let onToggle {
                 Button(action: onToggle) {
-                    Checkbox(done: memo.isDone, size: lead, onColor: Theme.isLight ? memo.category.gradient[2] : nil)
+                    Checkbox(done: memo.isDone, size: lead, onColor: Theme.solidThoughts ? memo.category.gradient[2] : nil)
                         .padding(8)
                         .contentShape(Circle())
                 }
@@ -281,9 +281,9 @@ struct ThoughtRow<Accessory: View>: View {
                 .padding(-8)
                 .accessibilityLabel(memo.isDone ? "Mark not done" : "Mark done")
             } else {
-                Checkbox(done: memo.isDone, size: lead, onColor: Theme.isLight ? memo.category.gradient[2] : nil)
+                Checkbox(done: memo.isDone, size: lead, onColor: Theme.solidThoughts ? memo.category.gradient[2] : nil)
             }
-        } else if !Theme.isLight {
+        } else if !Theme.solidThoughts {
             // On iPhone the card's colour says the kind, so no orb.
             KindOrb(kind: memo.category, size: lead)
                 .overlay {
@@ -301,9 +301,9 @@ struct ThoughtRow<Accessory: View>: View {
     private var meta: some View {
         HStack(spacing: 6) {
             // On iPhone the card's colour says the kind, so no tag.
-            if !Theme.isLight { KindTag(kind: memo.category, compact: compact) }
+            if !Theme.solidThoughts { KindTag(kind: memo.category, compact: compact) }
             if memo.category == .reminder {
-                DuePill(text: ReminderDue.label(for: memo), compact: compact, onColor: Theme.isLight)
+                DuePill(text: ReminderDue.label(for: memo), compact: compact, onColor: Theme.solidThoughts)
             } else if !compact {
                 Text(memo.date.formatted(date: .omitted, time: .shortened).lowercased())
                     .font(Theme.caption)

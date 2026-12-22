@@ -469,10 +469,17 @@ struct OrbButton: View {
                 // while talking).
                 Orb(colors: colors, level: mode == .recording ? level : 0, pitch: pitch, listening: mode == .recording,
                     shadow: shadow)
-                // The white button; while recording it gives way to the voice itself.
+                // A frosted, translucent button; while recording it gives way to the voice itself.
                 Circle()
-                    .fill(.white)
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                    #if os(watchOS)
+                    .fill(.white.opacity(0.3))  // watchOS material renders grey: plain translucent white
+                    #else
+                    .fill(.white.opacity(0.2))
+                    .background(.ultraThinMaterial, in: Circle())
+                    #endif
+                    .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.15)],
+                                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
                     .frame(width: side * core, height: side * core)
                     .scaleEffect(mode == .recording ? 0.3 : 1)
                     .opacity(mode == .recording ? 0 : 1)
@@ -484,8 +491,9 @@ struct OrbButton: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 } else {
                     Image(systemName: symbol)
-                        .font(.system(size: side * core * 0.36, weight: .medium))
-                        .foregroundStyle(.black)
+                        .font(.system(size: side * core * 0.4, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
             }
@@ -557,6 +565,26 @@ struct GradientWash: View {
 /// The night every iPhone screen sits on: near-black into dusk navy, a brand
 /// glow up top, and grain. Static on purpose: it sits under everything, so a
 /// live full-screen blur here would cost every frame of every screen.
+/// The misty slate-blue screen from the reference: lighter at the top, a pale
+/// haze drifting in, and a heavy grain. iPhone everywhere; Watch list pages.
+struct MistBackdrop: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack {
+                LinearGradient(colors: Theme.mist, startPoint: .top, endPoint: .bottom)
+                // Square frame at least the glow's diameter, so it fades out fully.
+                RadialGradient(colors: [.white.opacity(0.28), .clear], center: .center, startRadius: 0, endRadius: w * 0.7)
+                    .frame(width: w * 1.4, height: w * 1.4)
+                    .position(x: w * 0.2, y: w * 0.15)
+                Grain(opacity: 0.32)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
 struct NightBackdrop: View {
     var glow: Double = 0.55
 
@@ -565,17 +593,21 @@ struct NightBackdrop: View {
             let w = geo.size.width
             ZStack {
                 if Theme.isLight {
-                    // Light: warm paper with a soft peach and sky glow.
-                    LinearGradient(colors: [Color(hex: "FBFAF8"), Theme.bg], startPoint: .top, endPoint: .bottom)
+                    // Misty slate blue, lighter at the top, with a pale haze drifting in.
+                    LinearGradient(colors: Theme.mist, startPoint: .top, endPoint: .bottom)
+                    // Square frame at least the glow's diameter, so it fades out fully (no cut edge).
+                    RadialGradient(colors: [.white.opacity(0.28), .clear], center: .center, startRadius: 0, endRadius: w * 0.7)
+                        .frame(width: w * 1.4, height: w * 1.4)
+                        .position(x: w * 0.2, y: w * 0.15)
                 } else {
                     LinearGradient(colors: [Theme.night[0], Theme.night[1]], startPoint: .top, endPoint: .bottom)
                 }
                 if glow > 0 {
                     ZStack {
-                        RadialGradient(colors: [(Theme.isLight ? Theme.brand[2] : Theme.brand[1]).opacity(0.55), .clear], center: .center, startRadius: 0, endRadius: w * 0.6)
+                        RadialGradient(colors: [(Theme.isLight ? Color(hex: "C9CFDC") : Theme.brand[1]).opacity(0.55), .clear], center: .center, startRadius: 0, endRadius: w * 0.6)
                             .frame(width: w * 1.2, height: w * 1.2)
                             .position(x: w * 0.7, y: -w * 0.12)
-                        RadialGradient(colors: [Theme.brand[0].opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: w * 0.45)
+                        RadialGradient(colors: [(Theme.isLight ? Color(hex: "3E4C66") : Theme.brand[0]).opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: w * 0.45)
                             .frame(width: w, height: w)
                             .position(x: w * 1.05, y: w * 0.2)
                     }
@@ -598,7 +630,7 @@ struct NightBackdrop: View {
                     .blur(radius: 6)
                 }
                 #endif
-                Grain(opacity: Theme.isLight ? 0.1 : 0.14)
+                Grain(opacity: Theme.isLight ? 0.32 : 0.14)
             }
         }
         .ignoresSafeArea()
@@ -850,5 +882,63 @@ struct VoiceTrace: View {
             bars.heights[i] += (target - bars.heights[i]) * (1 - exp(-dt / k))
         }
         return bars.heights.map { min(1, $0) }
+    }
+}
+
+// MARK: - Onboarding colour field
+
+/// A grainy, abstract field of category colour behind the first and last
+/// onboarding pages (iPhone) and the Watch intro: a warped colour mesh, so the colours sweep into each
+/// other in irregular shapes rather than sitting as round blobs. Deep enough
+/// that white type reads on it.
+struct ColorField: View {
+    enum Style { case first, last }
+    let style: Style
+
+    /// 4×4 control points, pushed off the grid so the bands bend and swell.
+    private static let points: [SIMD2<Float>] = [
+        [0, 0], [0.38, 0], [0.7, 0], [1, 0],
+        [0, 0.27], [0.52, 0.2], [0.84, 0.36], [1, 0.22],
+        [0, 0.58], [0.24, 0.66], [0.62, 0.5], [1, 0.7],
+        [0, 1], [0.4, 1], [0.66, 1], [1, 1],
+    ]
+
+    private var colors: [Color] {
+        switch style {
+        case .first:
+            // Todo green with sweeps of reminder coral.
+            let g0 = MemoCategory.todo.gradient[2].mix(with: .black, by: 0.4)
+            let g1 = MemoCategory.todo.gradient[2].mix(with: .black, by: 0.15)
+            let g2 = MemoCategory.todo.gradient[2]
+            let g3 = MemoCategory.todo.gradient[2].mix(with: MemoCategory.todo.gradient[1], by: 0.3)
+            let c = MemoCategory.reminder.gradient[2]
+            let a = c.mix(with: MemoCategory.reminder.gradient[1], by: 0.35)
+            return [c, c, g1, g0,
+                    c, g1, g2, a,
+                    g1, g2, a, a,
+                    a, g3, g2, g1]
+        case .last:
+            // Idea violet with sweeps of reminder coral.
+            let v0 = MemoCategory.idea.gradient[2].mix(with: .black, by: 0.42)
+            let v1 = MemoCategory.idea.gradient[2].mix(with: .black, by: 0.18)
+            let v2 = MemoCategory.idea.gradient[2]
+            let c = MemoCategory.reminder.gradient[2]
+            let a = c.mix(with: MemoCategory.reminder.gradient[1], by: 0.35)
+            return [v0, v1, c, c,
+                    v1, v0, v1, c,
+                    a, v1, v2, v1,
+                    v1, v2, a, v1]
+        }
+    }
+
+    var body: some View {
+        MeshGradient(width: 4, height: 4, points: Self.points, colors: colors, smoothsColors: true)
+            // A darker floor so the type and buttons always read.
+            .overlay { LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .center, endPoint: .bottom) }
+            .overlay { Grain(opacity: 0.5) }
+            .overlay { Grain(opacity: 0.3).scaleEffect(1.7) }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

@@ -24,9 +24,13 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The smoothed voice level, for the orb, aura, rings and waves only.
     let meter = VoiceLevel()
 
-    private let recognizer = SpeechManager.makeRecognizer()
+    private var recognizer = SpeechManager.makeRecognizer()
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// Where the mic tap sends audio; swapped if recognition restarts mid-hold.
+    private let feed = RequestFeed()
+    /// Simulator only: locale switches tried during the current hold.
+    private var retries = 0
     private var task: SFSpeechRecognitionTask?
     private var session = 0
     private var finishHandler: ((String) -> Void)?
@@ -34,17 +38,49 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// The speech recognizer for the person's language.
     ///
-    /// In the Simulator, the US English on-device model is packaged in a form
-    /// the Simulator can't load ("Failed to initialize recognizer"), and a
-    /// recognizer that finds a local model never falls back to Apple's online
-    /// recognition. Canadian English has no local model there, so it always goes
-    /// online, and it spells the American way. Devices are unaffected.
+    /// In the Simulator, on-device speech models are packaged in a form the
+    /// Simulator can't load (kLSRErrorDomain 300, "Failed to initialize
+    /// recognizer"), and a recognizer that finds a local model never falls back
+    /// to Apple's online recognition. Which English variants have a model
+    /// changes as the Simulator downloads them (and they all report
+    /// `supportsOnDeviceRecognition` regardless), so the Simulator remembers a
+    /// variant that works and moves to the next one when a local model fails.
+    /// Devices are unaffected.
     nonisolated static func makeRecognizer() -> SFSpeechRecognizer? {
         #if targetEnvironment(simulator)
-        SFSpeechRecognizer(locale: Locale(identifier: "en-CA"))
+        SFSpeechRecognizer(locale: Locale(identifier: simulatorLocale))
         #else
         SFSpeechRecognizer()
         #endif
+    }
+
+    #if targetEnvironment(simulator)
+    /// English variants with no usable local model in the Simulator first.
+    nonisolated static let simulatorLocales = ["en-AE", "en-PH", "en-SA", "en-ID", "en-CA", "en-GB",
+                                               "en-AU", "en-IE", "en-NZ", "en-ZA", "en-IN", "en-SG"]
+    nonisolated private static let localeKey = "simulatorSpeechLocale"
+
+    nonisolated static var simulatorLocale: String {
+        UserDefaults.standard.string(forKey: localeKey) ?? simulatorLocales[0]
+    }
+
+    /// Moves to the next variant after one whose local model failed.
+    nonisolated static func advanceSimulatorLocale() {
+        let i = simulatorLocales.firstIndex(of: simulatorLocale) ?? -1
+        let next = simulatorLocales[(i + 1) % simulatorLocales.count]
+        print("[utter] speech: \(simulatorLocale) has an unloadable local model, trying \(next)")
+        UserDefaults.standard.set(next, forKey: localeKey)
+    }
+    #endif
+
+    /// True when recognition failed because the device's local model couldn't
+    /// load (only happens in the Simulator).
+    nonisolated static func isLocalModelFailure(_ error: Error?) -> Bool {
+        guard let error = error as NSError? else { return false }
+        let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return (error.domain == "kLSRErrorDomain" && error.code == 300)
+            || (underlying?.domain == "kLSRErrorDomain" && underlying?.code == 300)
+            || (error.domain == "kAFAssistantErrorDomain" && error.code == 1101)
     }
 
     /// Simulator recognizers report themselves unavailable while working fine online.
@@ -93,29 +129,26 @@ final class SpeechManager: NSObject, ObservableObject {
         session += 1
         let current = session
 
+        retries = 0
+        recognizer = SpeechManager.makeRecognizer()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         self.request = request
+        feed.set(request)
 
         do {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
 
-            task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
-                let text = result?.bestTranscription.formattedString
-                let isFinal = result?.isFinal ?? false
-                let failed = error != nil
-                Task { @MainActor in
-                    self?.handleResult(text: text, isFinal: isFinal, failed: failed, session: current)
-                }
-            }
+            startTask(request, session: current)
 
             let input = audioEngine.inputNode
             let format = input.outputFormat(forBus: 0)
             input.removeTap(onBus: 0)
+            let feed = self.feed
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                request.append(buffer)
+                feed.append(buffer)
                 let level = SpeechManager.level(of: buffer)
                 let hz = level > 0.15 ? SpeechManager.pitch(of: buffer) : nil
                 Task { @MainActor in self?.push(level: level, hz: hz, session: current) }
@@ -142,6 +175,7 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         teardownAudio()
         request?.endAudio()
+        feed.set(nil)
         finishHandler = completion
         let timeout = DispatchWorkItem { [weak self] in self?.completeFinish() }
         finishTimeout = timeout
@@ -159,8 +193,42 @@ final class SpeechManager: NSObject, ObservableObject {
         transcript = ""
     }
 
-    private func handleResult(text: String?, isFinal: Bool, failed: Bool, session: Int) {
+    private func startTask(_ request: SFSpeechAudioBufferRecognitionRequest, session current: Int) {
+        task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let failed = error != nil
+            let modelFailure = SpeechManager.isLocalModelFailure(error)
+            Task { @MainActor in
+                self?.handleResult(text: text, isFinal: isFinal, failed: failed, modelFailure: modelFailure, session: current)
+            }
+        }
+    }
+
+    #if targetEnvironment(simulator)
+    /// The Simulator couldn't load this locale's local model: switch locale and
+    /// keep listening with a fresh request (only the first moment of audio is lost).
+    private func restartWithNextLocale(session current: Int) {
+        SpeechManager.advanceSimulatorLocale()
+        retries += 1
+        task?.cancel()
+        recognizer = SpeechManager.makeRecognizer()
+        let fresh = SFSpeechAudioBufferRecognitionRequest()
+        fresh.shouldReportPartialResults = true
+        request = fresh
+        feed.set(fresh)
+        startTask(fresh, session: current)
+    }
+    #endif
+
+    private func handleResult(text: String?, isFinal: Bool, failed: Bool, modelFailure: Bool, session: Int) {
         guard session == self.session else { return }
+        #if targetEnvironment(simulator)
+        if modelFailure && isRecording && retries < SpeechManager.simulatorLocales.count {
+            restartWithNextLocale(session: session)
+            return
+        }
+        #endif
         if let text, !text.isEmpty { transcript = text }
         // If the recognizer fails mid-hold (e.g. its model isn't available), keep
         // the mic running so the person's hold still feels alive; the review
@@ -292,28 +360,54 @@ final class SpeechManager: NSObject, ObservableObject {
 
     nonisolated private static func legacyTranscribe(_ url: URL) async -> String? {
         guard await ensureSpeechAuthorized() else { return nil }
-        guard let recognizer = makeRecognizer(), recognizer.isAvailable || !trustsAvailability else {
-            print("[utter] recognizer unavailable")
-            return nil
-        }
+        #if targetEnvironment(simulator)
+        let attempts = simulatorLocales.count
+        #else
+        let attempts = 1
+        #endif
+        for _ in 0..<attempts {
+            guard let recognizer = makeRecognizer(), recognizer.isAvailable || !trustsAvailability else {
+                print("[utter] recognizer unavailable")
+                return nil
+            }
+            let request = SFSpeechURLRecognitionRequest(url: url)
+            request.shouldReportPartialResults = false
 
-        let request = SFSpeechURLRecognitionRequest(url: url)
-        request.shouldReportPartialResults = false
-
-        let once = Once()
-        let text: String? = await withCheckedContinuation { cont in
-            _ = recognizer.recognitionTask(with: request) { result, error in
-                if let result, result.isFinal {
-                    once.run { cont.resume(returning: result.bestTranscription.formattedString) }
-                } else if let error {
-                    print("[utter] legacy transcribe failed: \(error)")
-                    once.run { cont.resume(returning: nil) }
+            let once = Once()
+            let (text, modelFailure): (String?, Bool) = await withCheckedContinuation { cont in
+                _ = recognizer.recognitionTask(with: request) { result, error in
+                    if let result, result.isFinal {
+                        once.run { cont.resume(returning: (result.bestTranscription.formattedString, false)) }
+                    } else if let error {
+                        print("[utter] legacy transcribe failed: \(error)")
+                        once.run { cont.resume(returning: (nil, isLocalModelFailure(error))) }
+                    }
                 }
             }
+            withExtendedLifetime(recognizer) {}
+            #if targetEnvironment(simulator)
+            if modelFailure { advanceSimulatorLocale(); continue }
+            #endif
+            print("[utter] legacy transcript: \(text ?? "nil")")
+            return text
         }
-        withExtendedLifetime(recognizer) {}
-        print("[utter] legacy transcript: \(text ?? "nil")")
-        return text
+        return nil
+    }
+}
+
+/// The live request the mic tap feeds, behind a lock so recognition can restart
+/// on a new request mid-hold without touching the audio thread's setup.
+nonisolated private final class RequestFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+        lock.lock(); self.request = request; lock.unlock()
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock(); let r = request; lock.unlock()
+        r?.append(buffer)
     }
 }
 

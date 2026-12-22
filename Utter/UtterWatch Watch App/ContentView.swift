@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var confirmToss = false
 
     @State private var page = 0
+    @State private var path: [UUID] = []
 
     var body: some View {
         ZStack {
@@ -31,14 +32,16 @@ struct ContentView: View {
                 IntroView { withAnimation(.smooth) { hasOnboarded = true } }
                     .transition(.opacity)
             } else {
-                NavigationStack {
+                NavigationStack(path: $path) {
                     // Swipe or turn the crown: blob → today → your week.
                     TabView(selection: $page) {
                         captureFlow
                             .tag(0)
                         TodayScreen()
+                            .containerBackground(for: .tabView) { MistBackdrop() }
                             .tag(1)
                         StatsScreen()
+                            .containerBackground(for: .tabView) { MistBackdrop() }
                             .tag(2)
                     }
                     .tabViewStyle(.verticalPage)
@@ -49,10 +52,15 @@ struct ContentView: View {
                         if let i = args.firstIndex(of: "-startPage"), i + 1 < args.count, let n = Int(args[i + 1]) {
                             page = n
                         }
+                        if args.contains("-previewDetail"), let first = connectivity.memos.first(where: { $0.category == .reminder }) ?? connectivity.memos.first {
+                            page = 1
+                            path = [first.id]
+                        }
                     }
                     #endif
                     .navigationDestination(for: UUID.self) { id in
                         MemoDetailScreen(id: id)
+                            .containerBackground(for: .navigation) { MistBackdrop() }
                     }
                 }
                 .transition(.opacity)
@@ -119,55 +127,74 @@ struct ContentView: View {
 private struct IntroView: View {
     var onStart: () -> Void
 
+    /// Thoughts drifting up, as on the iPhone's first onboarding page.
+    private let said = ["call mom at 6", "book flights", "idea: voice-first notes", "dentist thursday 3pm"]
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack {
-                    Aura(blur: 18).frame(width: 70, height: 70)
-                    VoiceWaves(level: 0.4, colors: [.white.opacity(0), .white, .white.opacity(0)], lines: 3, speed: 1.6, thickness: 1.2, glow: false)
-                        .frame(height: 40)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 60)
-                Text("say it.\nwe'll sort it.")
-                    .font(Theme.poster(22))
-                    .tracking(-0.8)
-                    .foregroundStyle(Theme.fg)
-                    .fixedSize(horizontal: false, vertical: true)
+        ZStack {
+            // The iPhone's first onboarding page, made for the wrist.
+            ColorField(style: .first)
+                .ignoresSafeArea()
 
-                VStack(alignment: .leading, spacing: 6) {
-                    step("1", "hold the orb")
-                    step("2", "say what's on your mind")
-                    step("3", "let go. your phone files it")
-                }
-                .padding(.top, 2)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    drifting
+                        .frame(height: 62)
 
-                Button(action: onStart) {
-                    Text("start")
-                        .font(Theme.rounded(15, .medium))
-                        .foregroundStyle(Theme.fg)
+                    Text("say it.\nwe'll sort it.")
+                        .font(Theme.poster(26))
+                        .tracking(-1)
+                        .lineSpacing(-4)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("voice notes for your wrist and your phone. just say it, no tidying.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button(action: onStart) {
+                        HStack(spacing: 6) {
+                            Text("start talking")
+                            Image(systemName: "mic.fill")
+                        }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .glass(.primary, in: Capsule())
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(Color(hex: "16161A")))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 6)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 4)
+                .padding(.horizontal, 6)
             }
-            .padding(.horizontal, 6)
         }
     }
 
-    private func step(_ n: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(n)
-                .font(Theme.rounded(12, .medium))
-                .foregroundStyle(Theme.fg)
-                .frame(width: 18, height: 18)
-                .glass(.primary, in: Circle())
-            Text(text)
-                .font(Theme.rounded(13, .medium))
-                .foregroundStyle(Theme.fg.opacity(0.8))
+    /// Outlined thought pills rising and fading, like the iPhone page.
+    private var drifting: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            GeometryReader { geo in
+                ForEach(Array(said.enumerated()), id: \.offset) { i, text in
+                    let phase = (t / 9 + Double(i) / Double(said.count)).truncatingRemainder(dividingBy: 1)
+                    Text(text)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.4), lineWidth: 0.6))
+                        .fixedSize()
+                        .position(x: geo.size.width * [0.32, 0.68, 0.45, 0.6][i],
+                                  y: geo.size.height * (1.1 - phase * 1.2))
+                        .opacity(sin(phase * .pi))
+                }
+            }
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

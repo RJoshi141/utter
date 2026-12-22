@@ -35,8 +35,9 @@ enum Theme {
     static let sunken = Color(hex: "2C2C2E")
     /// Primary text and the "solid" fill of primary buttons.
     static let fg = Color.white
-    static let text2 = Color(hex: "9A9A9E")
-    static let text3 = Color(hex: "5E5E62")
+    // Translucent white so secondary text reads on both black and the misty pages.
+    static let text2 = Color.white.opacity(0.72)
+    static let text3 = Color.white.opacity(0.45)
     static let hairline = Color.white.opacity(0.1)
     static let shadow = Color.clear
     #else
@@ -51,6 +52,17 @@ enum Theme {
     static let hairline = Color.black.opacity(0.08)
     static let shadow = Color.black.opacity(0.06)
     #endif
+
+    /// The iPhone screen: a grainy, misty slate blue (top to bottom). Cards on it
+    /// are solid white with ink text; text straight on it is white.
+    static let mist: [Color] = [Color(hex: "A7B2C3"), Color(hex: "71819A"), Color(hex: "4A586F")]
+    /// Thoughts are cards filled with their kind's colour, white text, no tag
+    /// or orb: on iPhone, and on the Watch's misty list pages.
+    static let solidThoughts = true
+
+    /// Text that sits straight on the backdrop (titles, the wordmark, captions).
+    static let onBg: Color = isLight ? .white : fg
+    static let onBg2: Color = isLight ? .white.opacity(0.74) : text2
 
     /// The iPhone app is light; the Watch is black.
     #if os(watchOS)
@@ -210,7 +222,7 @@ extension View {
         // On light, plain glass is frosted white, selected is a light ink wash,
         // and primary is solid ink so its white label reads.
         let fallback: Color = Theme.isLight
-            ? (level == .plain ? .white.opacity(0.5) : level == .selected ? Theme.fg.opacity(0.1) : Theme.fg.opacity(0.92))
+            ? (level == .plain ? .white.opacity(0.92) : level == .selected ? Theme.fg.opacity(0.1) : Theme.fg.opacity(0.92))
             : .white.opacity(level == .plain ? 0.04 : level == .selected ? 0.22 : 0.3)
         // A tinted primary (delete, send) is near-solid on light so it reads at full strength.
         let tinted = tint?.opacity(Theme.isLight && level == .primary ? 0.95 : 0.45)
@@ -218,11 +230,42 @@ extension View {
     }
 
     /// A thought on glass, tinted by its kind, with a faint glow of that colour.
+    /// A choice among several (filters, kinds, days, times). iPhone, on the misty
+    /// backdrop: outlined see-through with white text, solid white with ink text
+    /// when chosen. Watch: glass.
+    @ViewBuilder
+    func pick<S: InsettableShape>(selected: Bool, in shape: S) -> some View {
+        if Theme.isLight {
+            foregroundStyle(selected ? Theme.fg : .white)
+                .outlinePill(selected: selected, in: shape)
+        } else {
+            foregroundStyle(selected ? Theme.fg : Theme.text2)
+                .glass(selected ? .selected : .plain, in: shape)
+        }
+    }
+
+    /// The pill from the misty screens: see-through with a thin white outline,
+    /// or solid white when chosen. Sets no text colour.
+    func outlinePill<S: InsettableShape>(selected: Bool, in shape: S) -> some View {
+        background(shape.fill(selected ? Color.white : Color.white.opacity(0.06)))
+            .overlay(shape.strokeBorder(.white.opacity(selected ? 0 : 0.55), lineWidth: 1))
+    }
+
+    /// The misty backdrop behind a sheet (iPhone), or the plain screen colour.
+    @ViewBuilder
+    func sheetBackdrop() -> some View {
+        if Theme.isLight {
+            presentationBackground { NightBackdrop(glow: 0.4) }
+        } else {
+            presentationBackground(Theme.bg)
+        }
+    }
+
     /// A thought's surface: on iPhone, a card filled with the kind's colour (the
     /// tag colour, deep to slightly lighter); kind-tinted glass on the Watch.
     @ViewBuilder
     func thoughtSurface(_ kind: MemoCategory, radius: CGFloat = 24, glow: Bool = true) -> some View {
-        if Theme.isLight {
+        if Theme.solidThoughts {
             background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(LinearGradient(colors: [kind.gradient[2], kind.gradient[2].mix(with: kind.gradient[1], by: 0.3)],

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Charts
 import WatchKit
 
 // MARK: - Shared bits
@@ -165,6 +166,8 @@ struct TodayScreen: View {
                     .contentTransition(.numericText())
             }
             .listRowBackground(Color.clear)
+            // Same left edge as "your week." (a scroll view with 4pt padding).
+            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
 
             if sync.outboxCount > 0 {
                 Label("\(sync.outboxCount) on the way to your phone", systemImage: "paperplane.fill")
@@ -233,7 +236,7 @@ struct TodayScreen: View {
         .animation(Theme.snappy, value: sync.memos)
         .overlay { ConfettiBurst(trigger: confetti, count: 40).ignoresSafeArea() }
         #if DEBUG
-        .sheet(item: $previewDue) { memo in WatchDueSheet(memo: memo) { _, _, _ in } }
+        .sheet(item: $previewDue) { memo in WatchDueSheet(memo: memo) { _, _, _ in }.containerBackground(for: .navigation) { MistBackdrop() } }
         .onAppear {
             if UserDefaults.standard.bool(forKey: "previewDue") {
                 previewDue = sync.memos.first { $0.category == .reminder }
@@ -439,12 +442,12 @@ struct WatchDueSheet: View {
         } label: {
             Text(title)
                 .font(Theme.rounded(13, .medium))
-                .foregroundStyle(Theme.fg)
+                .foregroundStyle(selected ? Color.black : Color.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .glass(selected ? .primary : .plain, tint: selected ? tint : nil, in: Capsule())
+                .outlinePill(selected: selected, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -502,21 +505,29 @@ struct MemoDetailScreen: View {
         if let memo = sync.memos.first(where: { $0.id == id }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 6) {
-                        WatchBadge(category: memo.category, size: 22, filled: true)
-                        Text(memo.category.label)
-                            .font(Theme.rounded(13, .medium))
-                            .foregroundStyle(Theme.isLight ? memo.category.gradient[2] : memo.category.tint)
+                    // As on iPhone's edit sheet: the kind's orb, "edit.", when it was said.
+                    HStack(spacing: 8) {
+                        KindOrb(kind: memo.category, size: 26, live: true)
+                            .id(memo.category)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("edit.")
+                                .font(Theme.poster(20))
+                                .foregroundStyle(.white)
+                            Text(memo.date.formatted(.relative(presentation: .named)))
+                                .font(Theme.rounded(11, .medium))
+                                .foregroundStyle(Theme.text2)
+                        }
                         Spacer()
-                        Text(memo.date.formatted(date: .omitted, time: .shortened))
-                            .font(Theme.rounded(12, .medium))
-                            .foregroundStyle(Theme.text2)
                     }
 
+                    // The thought on a solid white card, ink text.
                     Text(memo.text)
-                        .font(Theme.rounded(18, .medium))
-                        .foregroundStyle(Theme.fg)
+                        .font(Theme.rounded(16, .medium))
+                        .foregroundStyle(Color(hex: "16161A"))
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
 
                     if memo.category == .reminder {
                         Button { pickingDue = true } label: {
@@ -527,10 +538,10 @@ struct MemoDetailScreen: View {
                                     .minimumScaleFactor(0.8)
                             }
                             .font(Theme.rounded(14, .medium))
-                            .foregroundStyle(Theme.fg)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .glass(.primary, tint: memo.category.tint, in: Capsule())
+                            .outlinePill(selected: false, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("When: \(ReminderDue.label(for: memo))")
@@ -546,22 +557,23 @@ struct MemoDetailScreen: View {
                     } label: {
                         Label(memo.isDone ? "not done" : "done", systemImage: memo.isDone ? "arrow.uturn.backward" : "checkmark")
                             .font(Theme.rounded(15, .medium))
-                            .foregroundStyle(Theme.fg)
+                            .foregroundStyle(memo.isDone ? Color.white : Color.black)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .glass(memo.isDone ? .plain : .primary, in: Capsule())
+                            .outlinePill(selected: !memo.isDone, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     }
 
-                    Text("FILE UNDER")
-                        .font(Theme.rounded(10, .medium))
-                        .tracking(1.2)
+                    Text("file under")
+                        .font(Theme.rounded(12, .medium))
                         .foregroundStyle(Theme.text2)
                         .padding(.top, 4)
 
-                    HStack(spacing: 0) {
+                    // Kind pills, as on iPhone: outlined, solid white when chosen.
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                         ForEach(MemoCategory.allCases) { cat in
+                            let chosen = memo.category == cat
                             Button {
                                 let becameReminder = cat == .reminder && memo.category != .reminder
                                 withAnimation(Theme.snappy) { sync.perform(.setCategory(memo.id, cat)) }
@@ -569,18 +581,21 @@ struct MemoDetailScreen: View {
                                 // Filing it as a reminder asks when.
                                 if becameReminder { pickingDue = true }
                             } label: {
-                                VStack(spacing: 3) {
-                                    WatchBadge(category: cat, size: 32, filled: memo.category == cat)
-                                        .scaleEffect(memo.category == cat ? 1.08 : 1)
+                                HStack(spacing: 5) {
+                                    KindOrb(kind: cat, size: 9)
                                     Text(cat.label)
-                                        .font(Theme.rounded(9, .medium))
-                                        .foregroundStyle(memo.category == cat ? Theme.fg : Theme.text2)
+                                        .font(Theme.rounded(12, .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                 }
+                                .foregroundStyle(chosen ? Color.black : Color.white)
                                 .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .outlinePill(selected: chosen, in: Capsule())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(cat.label)
-                            .accessibilityAddTraits(memo.category == cat ? .isSelected : [])
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
                         }
                     }
 
@@ -592,7 +607,7 @@ struct MemoDetailScreen: View {
                             .foregroundStyle(Theme.danger)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .glass(in: Capsule())
+                            .outlinePill(selected: true, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 6)
@@ -605,6 +620,7 @@ struct MemoDetailScreen: View {
                     withAnimation(Theme.snappy) { sync.perform(.setDue(memo.id, due, hasTime: hasTime, alert: alert)) }
                     WatchSounds.play(.done)
                 }
+                .containerBackground(for: .navigation) { MistBackdrop() }
             }
             .sheet(isPresented: $confirmDelete) {
                 WatchConfirmDelete(text: memo.text, category: memo.category) {
@@ -686,12 +702,6 @@ struct StatsScreen: View {
 
     private func pill(icon: String, accent: Color, value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(accent))
-                .padding(.bottom, 4)
             Text(value)
                 .font(Theme.display(20))
                 .foregroundStyle(Theme.fg)
@@ -707,40 +717,24 @@ struct StatsScreen: View {
 
     /// Ring segments use the muted tints; the glyph legend carries identity.
     private func categoryRing(_ stats: MemoStats) -> some View {
-        let total = Double(max(stats.total, 1))
-        let present = stats.shares.filter { $0.count > 0 }
-        // Round caps reach past each end, so the gap leaves room for them.
-        let gap = present.count > 1 ? 0.075 : 0
-        var start = 0.0
-        let segments: [(MemoStats.Share, Double, Double)] = present.map { share in
-            let end = start + Double(share.count) / total
-            defer { start = end }
-            return (share, start, end)
-        }
-
-        return HStack(spacing: 12) {
-            ZStack {
-                ForEach(segments, id: \.0.id) { share, from, to in
-                    // Thin arcs of each kind's colour, a planet riding each one.
-                    Circle()
-                        .trim(from: from + gap / 2, to: max(from + gap / 2 + 0.001, to - gap / 2))
-                        .stroke(share.category.tint.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    KindOrb(kind: share.category, size: 12)
-                        .offset(y: -32)
-                        .rotationEffect(.degrees(360 * (from + to) / 2))
-                }
-                Text("\(stats.total)")
-                    .font(Theme.poster(18))
-                    .foregroundStyle(Theme.fg)
+        HStack(spacing: 12) {
+            // A pie of the kinds, as on iPhone: each slice in its own gradient.
+            Chart(stats.shares) { share in
+                SectorMark(angle: .value("Thoughts", share.count), angularInset: 1.5)
+                    .cornerRadius(3)
+                    .foregroundStyle(LinearGradient(colors: Array(share.category.gradient.dropFirst()).reversed(),
+                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
             }
+            .chartLegend(.hidden)
             .frame(width: 64, height: 64)
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(stats.shares) { share in
                     HStack(spacing: 6) {
-                        WatchBadge(category: share.category, size: 18)
+                        Circle()
+                            .fill(share.category.gradient[2])
+                            .frame(width: 7, height: 7)
                         Text(share.category.plural)
                             .font(Theme.rounded(11, .medium))
                             .foregroundStyle(Theme.fg)
