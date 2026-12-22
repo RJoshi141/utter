@@ -60,3 +60,6 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+## Case study screenshots and recordings (kept locally, too large for the repo)
+case-study-assets/

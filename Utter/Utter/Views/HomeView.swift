@@ -55,6 +55,15 @@ struct HomeView: View {
             if UserDefaults.standard.bool(forKey: "previewReview") {
                 draft = ReviewDraft(text: "remind me to call mom tomorrow at 6pm", category: .reminder, source: .live)
             }
+            if let kind = UserDefaults.standard.string(forKey: "previewFilter").flatMap(MemoCategory.init(rawValue:)) {
+                filter = kind
+            }
+            if UserDefaults.standard.bool(forKey: "previewEdit"), let memo = store.memos.first(where: { $0.category == .todo }) ?? store.memos.first {
+                draft = ReviewDraft(text: memo.text, category: memo.category, source: .edit(memo))
+            }
+            if UserDefaults.standard.bool(forKey: "previewDelete") {
+                pendingDelete = store.memos.first
+            }
         }
         #endif
         .sheet(item: $calendarMemo) { memo in
@@ -97,11 +106,11 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(alignment: .lastTextBaseline) {
-            Wordmark(size: 32)
+            Wordmark(size: 32, color: Theme.onBg)
             Spacer()
             Text(greeting)
                 .font(.system(size: 15))
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.onBg2)
         }
         .padding(.horizontal, 22)
         .padding(.top, 8)
@@ -232,10 +241,10 @@ struct HomeView: View {
             VStack(spacing: 6) {
                 Text(filter.map { "no \($0.plural) yet." } ?? "nothing here. yet.")
                     .font(Theme.display(22))
-                    .foregroundStyle(Theme.fg)
+                    .foregroundStyle(Theme.onBg)
                 Text("hold the orb and say a thought out loud.")
                     .font(.system(size: 15))
-                    .foregroundStyle(Theme.text2)
+                    .foregroundStyle(Theme.onBg2)
             }
         }
         .padding(.bottom, 40)
@@ -286,13 +295,14 @@ struct HomeView: View {
 
             Text("hold to talk")
                 .font(.system(size: 12))
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.onBg2)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .padding(.bottom, 4)
         .background {
-            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg, Theme.bg], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: Theme.isLight ? [Theme.mist[2].opacity(0), Theme.mist[2].opacity(0.85), Theme.mist[2]] : [Theme.bg.opacity(0), Theme.bg, Theme.bg],
+                           startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }

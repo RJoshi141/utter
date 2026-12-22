@@ -101,7 +101,7 @@ struct CaptureOverlay: View {
 
                     Text(speech.isRecording ? "let go to save" : " ")
                         .font(Theme.caption)
-                        .foregroundStyle(Theme.text2)
+                        .foregroundStyle(Theme.onBg2)
                 }
                 .padding(.top, 28)
                 .padding(.bottom, 30)

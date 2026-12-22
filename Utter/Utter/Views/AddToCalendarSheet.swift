@@ -51,7 +51,7 @@ struct AddToCalendarSheet: View {
                             .tracking(-1)
                         Text(summary)
                             .font(.system(size: 15))
-                            .foregroundStyle(Theme.text2)
+                            .foregroundStyle(Theme.onBg2)
                             .contentTransition(.numericText())
                     }
                     Spacer()
@@ -62,16 +62,17 @@ struct AddToCalendarSheet: View {
 
                 TextField("what's it for?", text: $title, axis: .vertical)
                     .font(Theme.rounded(20, .medium))
+                    .foregroundStyle(Theme.fg)
                     .lineLimit(1...3)
                     .padding(16)
                     .card(radius: 20)
                     .padding(.top, 22)
 
-                Eyebrow("when").padding(.top, 24)
+                Eyebrow("when", color: Theme.onBg2).padding(.top, 24)
                 WhenPicker(date: $date, hasTime: $hasTime)
                     .padding(.top, 10)
 
-                Eyebrow("alert").padding(.top, 24)
+                Eyebrow("alert", color: Theme.onBg2).padding(.top, 24)
                 AlertChips(selection: $alert)
                     .padding(.top, 10)
 
@@ -119,9 +120,9 @@ struct AddToCalendarSheet: View {
             .padding(.horizontal, 24)
         }
         .scrollIndicators(.hidden)
-        .foregroundStyle(Theme.fg)
+        .foregroundStyle(Theme.onBg)
         .presentationDetents([.large])
-        .presentationBackground(Theme.bg)
+        .sheetBackdrop()
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: state == .added)

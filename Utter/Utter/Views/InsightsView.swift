@@ -22,7 +22,7 @@ struct InsightsView: View {
                 Text("insights.")
                     .font(Theme.poster(40))
                     .tracking(-1.5)
-                    .foregroundStyle(Theme.fg)
+                    .foregroundStyle(Theme.onBg)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
 
@@ -316,10 +316,10 @@ struct InsightsView: View {
                 .frame(width: 90, height: 90)
             Text("nothing to count yet.")
                 .font(Theme.display(22))
-                .foregroundStyle(Theme.fg)
+                .foregroundStyle(Theme.onBg)
             Text("say a few things and your patterns show up here.")
                 .font(Theme.rounded(15, .medium))
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.onBg2)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
